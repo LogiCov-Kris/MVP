@@ -8,7 +8,8 @@ import logicov.grid.{GridValidation, GridValue}
 import logicov.ingest.{ImportIssueKind, StatementImporter}
 import logicov.model.SessionView
 import logicov.memo.NarrativeText
-import logicov.source.Source
+import logicov.source.{Source, Sourced}
+import logicov.publiccompany.PublicRiskPrefill
 
 import java.security.MessageDigest
 import java.time.Instant
@@ -157,9 +158,20 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
 
   def setup(session: SessionView, id: String, request: CreditSetupRequest): WorkspaceDeal = {
     reason(request.reason)
+    val retained = store.get(session.tenantId, id)
+    if (retained.revision != request.revision) throw new WorkspaceConflict("This deal changed. Reload it before saving.")
+    val suggested = if (retained.publicIssuer.nonEmpty) PublicRiskPrefill.suggestions(store, session.tenantId, retained, request.year) else Nil
     store.change(session.tenantId, id, request.revision) { before =>
       editable(before)
-      val record = CreditSetup.build(before, request)
+      val built = CreditSetup.build(before, request)
+      def source(field: ProfileField, share: BigDecimal): Option[Source] = suggested.find(s => s.field == field && BigDecimal(s.value) / 100 == share)
+        .map(s => Source.Derived(s.explanation + " " + s.sources.map(_.describe).mkString("; ")))
+      val concentration = if (suggested.exists(s => s.field == ProfileField.ConcentrationBasis && s.value == request.concentrationBasis))
+        source(ProfileField.Concentration, request.largestShare) else None
+      val linked = source(ProfileField.PriceLinked, request.priceLinkedShare)
+      val record = built.copy(profile = built.profile.copy(
+        largestShare = concentration.fold(built.profile.largestShare)(s => Sourced(request.largestShare, s)),
+        priceLinkedShare = linked.fold(built.profile.priceLinkedShare)(s => Sourced(request.priceLinkedShare, s))))
       revised(before.copy(stopReviews = before.stopReviews.filter(_.status == ReviewStatus.Stop), record = Some(record), events = event(before, session, "Credit profile added", JsonFormatter.Compact(request.json))))
     }
   }

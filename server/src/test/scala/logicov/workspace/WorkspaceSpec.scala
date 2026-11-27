@@ -14,6 +14,7 @@ import org.scalatest.BeforeAndAfterAll
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
+import java.sql.SQLException
 import java.time.LocalDate
 import java.util.{Base64, UUID}
 import java.util.concurrent.{Callable, Executors, TimeUnit}
@@ -31,6 +32,77 @@ class WorkspaceSpec extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
   private def create(user: SessionView): WorkspaceDeal = workflow.create(user, CreateDealRequest("Private borrower", Some(ImportRequest(
     "financials.csv", Base64.getEncoder.encodeToString("Revenue,120\nCash,10\n".getBytes("UTF-8")),
     ImportOptions("Private borrower", AmountUnit.Millions, List(ImportColumn(2, "FY2025", LocalDate.of(2025, 1, 1), LocalDate.of(2025, 12, 31))))))))
+
+  "Syndicated deals" should "isolate bank files, require invitations, enforce Lead authority and lock roles after closing" in {
+    assume(enabled)
+    val syndicates = new SyndicateStore(database, store)
+    val lead = session()
+    val participant = session()
+    val outsider = session()
+    val leadDeal = create(lead)
+    val participantDeal = create(participant)
+    val outsiderDeal = create(outsider)
+    intercept[IllegalArgumentException](syndicates.create(participant, participantDeal.id, SyndicateRequest(role = SyndicateRole.Participant)))
+    val opened = syndicates.create(lead, leadDeal.id, SyndicateRequest(role = SyndicateRole.LeadAndAgent))
+    val request = SyndicateRequest(opened.revision, opened.id, participant.tenantId, "Participant Bank", SyndicateRole.Participant, "Invite participating bank")
+    val invited = syndicates.change(lead, leadDeal.id, request, close = false)
+    syndicates.invitations(outsider) should be(Nil)
+    syndicates.invitations(participant).map(_.id) should be(List(opened.id))
+    intercept[NoSuchElementException](syndicates.join(outsider, outsiderDeal.id, request.copy(revision = invited.revision)))
+    intercept[IllegalArgumentException](syndicates.change(lead, leadDeal.id, request.copy(revision = invited.revision), close = true))
+    val joined = syndicates.join(participant, participantDeal.id, request.copy(revision = invited.revision))
+    joined.lead should be(false)
+    joined.members.map(_.workspaceId) should be(List(participant.tenantId))
+    syndicates.invitations(participant) should be(Nil)
+    intercept[NoSuchElementException](store.get(participant.tenantId, leadDeal.id))
+    intercept[IllegalArgumentException](syndicates.change(participant, participantDeal.id, request.copy(revision = joined.revision, role = SyndicateRole.Agent), close = false))
+    intercept[SQLException] {
+      database.tenant(participant.tenantId) { connection =>
+        val statement = connection.prepareStatement("UPDATE syndicate_members SET role='Agent' WHERE syndicate_id=? AND tenant_id=?")
+        try { statement.setString(1, opened.id); statement.setString(2, participant.tenantId); statement.executeUpdate() }
+        finally statement.close()
+      }
+    }
+    val updated = syndicates.change(lead, leadDeal.id, request.copy(revision = invited.revision, role = SyndicateRole.Agent), close = false)
+    intercept[WorkspaceConflict](syndicates.change(lead, leadDeal.id, request.copy(revision = invited.revision), close = false))
+    syndicates.current(participant, participantDeal.id).toList.flatMap(_.members).head.role should be(SyndicateRole.Agent)
+    val closed = syndicates.change(lead, leadDeal.id, request.copy(revision = updated.revision), close = true)
+    closed.closedAt should not be empty
+    syndicates.current(participant, participantDeal.id).flatMap(_.closedAt) should be(closed.closedAt)
+    intercept[IllegalArgumentException](syndicates.change(lead, leadDeal.id, request.copy(revision = closed.revision), close = false))
+    intercept[IllegalArgumentException](syndicates.join(participant, participantDeal.id, request.copy(revision = closed.revision)))
+    closed.history.exists(_.action == "Invitation accepted") should be(true)
+    syndicates.current(outsider, outsiderDeal.id) should be(None)
+  }
+
+  it should "cancel pending invitations and serialize closing against role changes" in {
+    assume(enabled)
+    val syndicates = new SyndicateStore(database, store)
+    val lead = session()
+    val bank = session()
+    val deal = create(lead)
+    val opened = syndicates.create(lead, deal.id, SyndicateRequest(role = SyndicateRole.LeadArranger))
+    val invitation = SyndicateRequest(opened.revision, opened.id, bank.tenantId, "Invited bank", SyndicateRole.Agent, "Assign agent")
+    val invited = syndicates.change(lead, deal.id, invitation, close = false)
+    val cancelled = syndicates.change(lead, deal.id, invitation.copy(revision = invited.revision, reason = "Invitation withdrawn"), close = false, cancel = true)
+    syndicates.invitations(bank) should be(Nil)
+    val executor = Executors.newFixedThreadPool(2)
+    try {
+      val changes = List(true, false).map { closing => executor.submit(new Callable[Boolean] {
+        override def call(): Boolean = {
+          try {
+            syndicates.change(lead, deal.id, SyndicateRequest(cancelled.revision, cancelled.id, lead.tenantId,
+              lead.tenantName, SyndicateRole.LeadAndAgent, "Concurrent role or closing request"), close = closing)
+            true
+          } catch {
+            case _: WorkspaceConflict => false
+            case error: IllegalArgumentException if error.getMessage.contains("closed") => false
+          }
+        }
+      }) }
+      changes.map(_.get(15, TimeUnit.SECONDS)).count(identity) should be(1)
+    } finally executor.shutdownNow()
+  }
 
   "Credit profile drafts" should "persist partial inputs, reject stale saves and remain tenant isolated" in {
     assume(enabled)

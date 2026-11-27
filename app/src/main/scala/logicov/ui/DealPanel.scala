@@ -1,9 +1,8 @@
 package logicov.ui
 
 import everyui.component.{Button, Column, Component, Container, Row, Select, TextInput, TextView}
-import everyui.component.types.{Semantics, TextAlign, WhiteSpace}
+import everyui.component.types.{Semantics, WhiteSpace}
 import everyui.layout.{HorizontalLayout, VerticalLayout}
-import everyui.table.{GridColumn, VirtualTable}
 import everyui.theme.Theme
 import fabric.io.JsonParser
 import fabric.rw.*
@@ -24,6 +23,8 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
   private var tab = initialSection
   private var dirty = false
   private var memoScroll = 0.0
+  private var syndicatePanel = Option.empty[SyndicatePanel]
+  private var creditPanel = Option.empty[CreditSetupPanel]
   private var reviewPanel = Option.empty[MemoReviewPanel]
   private val busy = Var(false)
   private val message = Var("")
@@ -45,12 +46,12 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
   heading.wrapAnywhere @= true
   heading.semantics @= Semantics.heading(1)
   private val state = WorkspaceStyle.paragraph("", width, 13.0)
-  private val toolbar = Row(10.0)(WorkspaceStyle.button("Back to deals", () => if (canLeave) back()),
-    WorkspaceStyle.button("Reload", () => if (canLeave) reload()))
+  private val toolbar = Row(10.0)(WorkspaceStyle.button("Back to deals", () => leave(() => back())),
+    WorkspaceStyle.button("Reload", () => leave(() => reload())))
   private val tabs = Row(8.0)()
   toolbar.layout := Some(if (width() < 280.0) VerticalLayout(8.0) else HorizontalLayout(10.0))
   tabs.visible := width() >= 700.0
-  private val tabNames = List("Overview", "Financials", "Judgments", "Memo", "History")
+  private val tabNames = List("Overview", "Financials", "Judgments", "Memo", "Syndicate", "History")
   private val mobileTabs = new Select(tabNames)
   mobileTabs.size.width := width()
   mobileTabs.size.height @= 46.0
@@ -59,14 +60,18 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
   mobileTabs.selected.attach { index =>
     val selected = tabNames(index)
     if (selected != tab) {
-      if (canLeave) { dirty = false; tab = selected; render() }
-      else mobileTabs.selected @= tabNames.indexOf(tab)
+      leave(() => { dirty = false; tab = selected; render() })
+      if (selected != tab) mobileTabs.selected @= tabNames.indexOf(tab)
     }
   }
   children := Vector(toolbar, heading, state) ++ Vector(mobileTabs, tabs) ++ Vector(status, content)
 
-  def processing: Boolean = busy() || reviewPanel.exists(_.processing)
-  def canLeave: Boolean = !processing && reviewPanel.forall(_.canLeave) && (!dirty || dom.window.confirm("Discard your unsaved changes?"))
+  def processing: Boolean = busy() || reviewPanel.exists(_.processing) || creditPanel.exists(_.processing) || syndicatePanel.exists(_.processing)
+  def canLeave: Boolean = !processing && reviewPanel.forall(_.canLeave) && syndicatePanel.forall(_.canLeave) && (!(dirty || creditPanel.exists(_.unsaved)) || dom.window.confirm("Discard your unsaved changes?"))
+  def leave(after: () => Unit): Unit = creditPanel match {
+    case Some(panel) if !busy() => panel.flush(() => { dirty = false; message @= ""; after() })
+    case _ => if (canLeave) after()
+  }
   private def editable: Boolean = !Set(DealStage.Generating, DealStage.Importing, DealStage.ImportFailed).contains(deal.stage)
   private def field(label: String, value: String = ""): TextInput = {
     val input = new TextInput(label)
@@ -121,16 +126,22 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
     state.content @= s"${WorkspaceStyle.stageLabel(deal.stage)} · Revision ${deal.revision} · ${deal.grid.values.size} cited values · ${deal.issues.indices.count(i => !deal.dispositions.contains(i.toString))} open review items"
     mobileTabs.selected @= tabNames.indexOf(tab)
     tabs.children @= tabNames.map { name =>
-      val button = WorkspaceStyle.button(name, () => if (canLeave) { dirty = false; tab = name; render() }, primary = name == tab)
+      val button = WorkspaceStyle.button(name, () => leave(() => { dirty = false; tab = name; render() }), primary = name == tab)
       button.enabled := !busy()
       button
     }.toVector
     reviewPanel = None
+    creditPanel = None
+    syndicatePanel = None
     content.children @= (if (Set(DealStage.Importing, DealStage.ImportFailed).contains(deal.stage)) importProgress() else tab match {
       case "Overview" => overview()
       case "Financials" => financials()
       case "Judgments" => judgments()
       case "Memo" => memo()
+      case "Syndicate" =>
+        val panel = new SyndicatePanel(width, deal)
+        syndicatePanel = Some(panel)
+        Vector(panel)
       case _ => history()
     })
     if (deal.stage == DealStage.Generating || deal.stage == DealStage.Importing) dom.window.setTimeout(() => {
@@ -171,51 +182,7 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
     val detail = WorkspaceStyle.card(width, WorkspaceStyle.text("Inspect a value", 17.0, bold = true),
       WorkspaceStyle.paragraph("Select a financial line to see its citation or record a correction.", inner))
     def label(i: Int): String = deal.grid.values(i).item.toString.replaceAll("([a-z])([A-Z])", "$1 $2")
-    val visibleRows = Var(Vector.empty[Int])
-    val periods = deal.grid.values.map(_.period).distinct.sortBy(p => (-p.end.toEpochDay, p.label))
-    val periodFilter = select("Financial period", "All periods" :: periods.map(_.label), track = false)
-    var pageIndex = 0
-    val pageSize = 15
-    var matches = Vector.empty[Int]
-    val search = new TextInput("Find a financial line or period")
-    search.size.width := inner()
-    val resultCount = WorkspaceStyle.text("", 13.0, muted = true)
-    lazy val previous = WorkspaceStyle.button("Previous values", () => { pageIndex -= 1; showPage() })
-    lazy val next = WorkspaceStyle.button("Next values", () => { pageIndex += 1; showPage() })
-    def showPage(): Unit = {
-      pageIndex = math.max(0, math.min(pageIndex, math.max(0, (matches.size - 1) / pageSize)))
-      visibleRows @= matches.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize)
-      previous.enabled @= pageIndex > 0
-      next.enabled @= (pageIndex + 1) * pageSize < matches.size
-      resultCount.content @= (if (matches.isEmpty) "No matching values" else s"Showing ${pageIndex * pageSize + 1}–${pageIndex * pageSize + visibleRows().size} of ${matches.size} matching values") + s" · ${deal.grid.values.size} total cited values"
-    }
-    def filterRows(): Unit = {
-      val query = search.value().trim.toLowerCase
-      matches = deal.grid.values.indices.filter { i =>
-        val period = deal.grid.values(i).period
-        s"${label(i)} ${period.label}".toLowerCase.contains(query) &&
-          (periodFilter.selected() == 0 || periods.lift(periodFilter.selected() - 1).contains(period))
-      }.toVector.sortBy(i => (-deal.grid.values(i).period.end.toEpochDay, deal.grid.values(i).period.label, label(i)))
-      pageIndex = 0
-      showPage()
-    }
-    search.value.attach(_ => filterRows())
-    periodFilter.selected.attach(_ => filterRows())
-    filterRows()
-    val grid = new VirtualTable[Int](visibleRows, _.toString, label, Vector(
-      GridColumn.text[Int]("item", "Financial line item", 280.0, sorts = true)(label),
-      GridColumn.text[Int]("period", "Period", 180.0, sorts = true)(i => deal.grid.values(i).period.label),
-      GridColumn.text[Int]("value", "USD millions", 160.0, align = TextAlign.End,
-        sortBy = Some(Ordering.by[Int, BigDecimal](i => deal.grid.values(i).value)))(i => deal.grid.values(i).value.toString)), rowHeight = 44.0)
-    grid.size.width := inner()
-    grid.size.height := visibleRows().size * 44.0 + 65.0
-    grid.hidden := (if (periodFilter.selected() > 0) Set("period") else Set.empty[String])
-    grid.widths := (if (inner() >= 620.0) Map.empty[String, Double]
-      else if (periodFilter.selected() > 0) Map("item" -> (inner() * 0.6), "value" -> (inner() * 0.4))
-      else Map("item" -> (inner() * 0.42), "period" -> (inner() * 0.3), "value" -> (inner() * 0.28)))
-    grid.fills @= true
-    grid.selection.multiple @= false
-    grid.selection.keys.attach { selected => selected.headOption.flatMap(_.toIntOption).foreach { index =>
+    val statements = new FinancialStatementsPanel(inner, deal.grid, index => {
       if (canLeave) {
         dirty = false
         val cell = deal.grid.values(index)
@@ -230,8 +197,9 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
                 GridCorrection(cell.item, cell.period, cell.value, value, cell.source, reason.value(), "", "")))
             }
           })
+        dom.window.setTimeout(() => detail.node.el.scrollIntoView(), 50)
       }
-    }}
+    })
     val issues = deal.issues.zipWithIndex.map { (issue, index) =>
       val reason = field("Review explanation", deal.dispositions.getOrElse(index.toString, ""))
       WorkspaceStyle.card(width, WorkspaceStyle.text(s"${if (deal.dispositions.contains(index.toString)) "Reviewed" else "Needs review"}: ${issue.kind}", 16.0, bold = true),
@@ -241,18 +209,21 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
     val sources = deal.documents.filterNot(_.name.startsWith("generated-")).map { doc =>
       WorkspaceStyle.button(s"Download ${doc.name}", () => download(doc))
     }
-    Vector(identity, WorkspaceStyle.card(width, WorkspaceStyle.text("Financials by period", 20.0, bold = true),
-      WorkspaceStyle.paragraph("Latest periods appear first. Choose a period or use Previous / Next values to review the entire grid. Select a value for its source and corrections.", inner),
-      periodFilter, search, resultCount, grid, Row(12.0)(previous, next)), detail,
-      WorkspaceStyle.button("Continue to credit review", () => if (canLeave) { tab = "Judgments"; render() }, primary = true),
+    Vector(WorkspaceStyle.card(width, WorkspaceStyle.text("Financial statements", 20.0, bold = true),
+      WorkspaceStyle.paragraph("USD millions. Periods appear side by side within each statement. Select an amount to inspect its source or record a correction. Scroll a table horizontally to see additional periods. Missing values are not treated as zero.", inner),
+      statements), detail,
+      WorkspaceStyle.button("Continue to credit review", () => leave(() => { tab = "Judgments"; render() }), primary = true),
       WorkspaceStyle.card(width, (Vector(WorkspaceStyle.text("Source documents", 18.0, bold = true)) ++ sources)*),
-      new MissingFinancialPanel(width, deal, () => busy(), r => save("financial-values", r), error => message @= error)) ++ issues
+      new MissingFinancialPanel(width, deal, () => busy(), r => save("financial-values", r), error => message @= error), identity) ++ issues
   }
 
   private def judgments(): Vector[Component] = deal.record match {
-    case None => Vector(new CreditSetupPanel(width, deal, () => busy(), () => dirty = true, () => canLeave,
-      request => save("profile", request), request => save("documents", request), error => message @= error,
-      request => save("profile-draft", request)))
+    case None =>
+      val panel = new CreditSetupPanel(width, deal, () => busy(), () => dirty = true,
+        request => save("profile", request), request => save("documents", request), error => message @= error,
+        updated => { deal = updated; dirty = false; state.content @= s"${WorkspaceStyle.stageLabel(deal.stage)} · Revision ${deal.revision} · ${deal.grid.values.size} cited values" }, () => reload())
+      creditPanel = Some(panel)
+      Vector(panel)
     case Some(record) =>
       val analysis = CreditAnalysis.run(record)
       val covenantLabel = record.profile.covenant.kind match {

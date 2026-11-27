@@ -4,7 +4,7 @@ import fabric.io.JsonParser
 import fabric.rw.*
 import logicov.auth.AuthService
 import logicov.edgar.EdgarClient
-import logicov.publiccompany.{CreditDisclosures, IssuerLookup, PublicCompanySource, PublicIntake, PublicIntakeRequest}
+import logicov.publiccompany.{CreditDisclosures, IssuerLookup, PublicCompanySource, PublicIntake, PublicIntakeRequest, PublicRiskPrefill}
 import logicov.model.{SessionView, UserRole}
 import logicov.workspace.*
 import rapid.Task
@@ -40,8 +40,20 @@ object WorkspaceEndpoint extends ConnectionFilter {
           WorkspaceService.store.savePolicy(session.tenantId, request.copy(updatedBy = session.email, updatedAt = WorkspaceService.workflow.now))
         }}
         case (HttpMethod.Get, Nil) => respond(exchange)(WorkspaceService.store.list(session.tenantId))
+        case (HttpMethod.Get, List("syndicate-invitations")) => respond(exchange)(WorkspaceService.syndicates.invitations(session))
+        case (HttpMethod.Get, List(id, "syndicate")) => respond(exchange)(WorkspaceService.syndicates.current(session, id))
+        case (HttpMethod.Post, List(id, "syndicate-create")) => body[SyndicateRequest](exchange)(r => respond(exchange)(WorkspaceService.syndicates.create(session, id, r)))
+        case (HttpMethod.Post, List(id, "syndicate-join")) => body[SyndicateRequest](exchange)(r => respond(exchange)(WorkspaceService.syndicates.join(session, id, r)))
+        case (HttpMethod.Post, List(id, "syndicate-role")) => body[SyndicateRequest](exchange)(r => respond(exchange)(WorkspaceService.syndicates.change(session, id, r, close = false)))
+        case (HttpMethod.Post, List(id, "syndicate-close")) => body[SyndicateRequest](exchange)(r => respond(exchange)(WorkspaceService.syndicates.change(session, id, r, close = true)))
+        case (HttpMethod.Post, List(id, "syndicate-cancel")) => body[SyndicateRequest](exchange)(r => respond(exchange)(WorkspaceService.syndicates.change(session, id, r, close = false, cancel = true)))
         case (HttpMethod.Get, List(id)) => respond(exchange)(WorkspaceService.store.get(session.tenantId, id))
         case (HttpMethod.Get, List(id, "review")) => respond(exchange)(WorkspaceDraft.prepare(WorkspaceService.store.get(session.tenantId, id)).review)
+        case (HttpMethod.Get, List(id, "risk-prefill")) => respond(exchange) {
+          val deal = WorkspaceService.store.get(session.tenantId, id)
+          val year = deal.grid.values.filter(_.period.label.startsWith("FY")).map(_.period.end.getYear).maxOption
+          year.toList.flatMap(y => PublicRiskPrefill.suggestions(WorkspaceService.store, session.tenantId, deal, y))
+        }
         case (HttpMethod.Get, List(id, "credit-disclosures")) => respond(exchange) {
           val deal = WorkspaceService.store.get(session.tenantId, id)
           val accession = deal.grid.values.sortBy(v => -v.period.end.toEpochDay).flatMap(_.source.filing).headOption

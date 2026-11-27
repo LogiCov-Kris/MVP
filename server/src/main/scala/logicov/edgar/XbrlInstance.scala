@@ -42,6 +42,29 @@ object XbrlInstance {
     XbrlInstance(form, accession, facts, labelLinkbase.fold(Map.empty[String, String])(l => labels(document(l))))
   }
 
+  def parseInline(form: String, accession: String, bytes: Array[Byte]): XbrlInstance = {
+    val root = document(bytes)
+    val contexts = descendants(root, Xbrli, "context").map(c => c.getAttribute("id") -> context(c)).toMap
+    val units = descendants(root, Xbrli, "unit").flatMap(u => descendants(u, Xbrli, "measure").headOption.map(m => u.getAttribute("id") -> localName(m.getTextContent))).toMap
+    val inline = "http://www.xbrl.org/2013/inlineXBRL"
+    val facts = descendants(root, inline, "nonFraction").flatMap { e =>
+      val content = e.getTextContent.trim.replace(",", "").replace(" ", "").replace("\u00a0", "")
+      val format = localName(e.getAttribute("format"))
+      val number = if (Set("", "num-dot-decimal", "numdotdecimal").contains(format) && content.matches("-?[0-9]+(?:\\.[0-9]+)?")) Some(BigDecimal(content)) else None
+      for {
+        (start, end, dimensions) <- contexts.get(e.getAttribute("contextRef"))
+        amount <- number
+        scale <- Option(e.getAttribute("scale")).filter(_.nonEmpty).fold(Option(0))(_.toIntOption).filter(s => s >= -12 && s <= 12)
+      } yield {
+        val value = amount * BigDecimal(10).pow(scale.abs) * (if (e.getAttribute("sign") == "-") -1 else 1)
+        val scaled = if (scale < 0) amount / BigDecimal(10).pow(-scale) * (if (e.getAttribute("sign") == "-") -1 else 1) else value
+        InstanceFact(localName(e.getAttribute("name")), start, end, dimensions,
+          units.get(e.getAttribute("unitRef")), scaled.toString)
+      }
+    }.distinct
+    XbrlInstance(form, accession, facts, Map.empty)
+  }
+
   private def context(c: Element): (Option[LocalDate], LocalDate, Map[String, String]) = {
     def date(name: String) = descendants(c, Xbrli, name).headOption.map(d => LocalDate.parse(d.getTextContent.trim))
     val dimensions = descendants(c, Xbrldi, "explicitMember").map(m => localName(m.getAttribute("dimension")) -> localName(m.getTextContent)).toMap ++

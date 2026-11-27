@@ -318,41 +318,42 @@ class HomeScreen(administrationMode: Boolean = false) extends UIScreen {
       case WorkspaceArea.Workspaces => workspaceAdministration.forall(_.canLeave)
       case WorkspaceArea.Policy => policyAdministration.forall(_.canLeave)
     }
+    def leaveWorkspace(after: () => Unit): Unit = if (area() == WorkspaceArea.Deals) panel.leave(after) else if (canLeaveWorkspace) after()
     val page = Column(14.0)()
-    val sectionSwitch = WorkspaceStyle.button(if (administrationMode) "Exit Admin" else "Admin", () => if (canLeaveWorkspace) {
+    val sectionSwitch = WorkspaceStyle.button(if (administrationMode) "Exit Admin" else "Admin", () => leaveWorkspace(() => {
       dom.window.location.assign(if (administrationMode) "/" else "/admin")
-    })
+    }))
     sectionSwitch.visible @= session.role == UserRole.Admin
     sectionSwitch.position.left := header.size.width() - sectionSwitch.size.width() - 126.0
     sectionSwitch.position.top @= 19.0
-    val usersButton = WorkspaceStyle.button("Users", () => if (canLeaveWorkspace) {
+    val usersButton = WorkspaceStyle.button("Users", () => leaveWorkspace(() => {
       val users = new UserAdminPanel(width, session)
       administration = Some(users)
       area @= WorkspaceArea.Users
       activeLabel.content @= "User administration"
       page.children @= Vector(users)
-    })
-    val workspacesButton = WorkspaceStyle.button("Workspaces", () => if (canLeaveWorkspace) {
+    }))
+    val workspacesButton = WorkspaceStyle.button("Workspaces", () => leaveWorkspace(() => {
       val workspaces = new WorkspaceAdminPanel(width, session)
       workspaceAdministration = Some(workspaces)
       area @= WorkspaceArea.Workspaces
       activeLabel.content @= "Workspaces"
       page.children @= Vector(workspaces)
-    })
+    }))
     workspacesButton.visible @= session.platformAdmin
     workspacesButton.backgroundColor := (if (area() == WorkspaceArea.Workspaces) WorkspaceStyle.Soft else Theme.surface())
     usersButton.backgroundColor := (if (area() == WorkspaceArea.Users) WorkspaceStyle.Soft else Theme.surface())
-    val policyButton = WorkspaceStyle.button("Underwriting policy", () => if (canLeaveWorkspace) {
+    val policyButton = WorkspaceStyle.button("Underwriting policy", () => leaveWorkspace(() => {
       val policy = new PolicyAdminPanel(width)
       policyAdministration = Some(policy)
       area @= WorkspaceArea.Policy
       activeLabel.content @= "Underwriting policy"
       page.children @= Vector(policy)
-    })
+    }))
     val navigation = Row(10.0)(usersButton, workspacesButton, policyButton)
     navigation.layout := Some(if (width() < 600.0) VerticalLayout(8.0) else HorizontalLayout(10.0))
     navigation.visible @= administrationMode
-    val signOut = WorkspaceStyle.button("Sign out", () => if (canLeaveWorkspace) {
+    val signOut = WorkspaceStyle.button("Sign out", () => leaveWorkspace(() => {
       busy @= true
       ApiClient.logout { error =>
         busy @= false
@@ -361,7 +362,7 @@ class HomeScreen(administrationMode: Boolean = false) extends UIScreen {
           case None => loginForm("")
         }
       }
-    })
+    }))
     signOut.position.left := header.size.width() - signOut.size.width() - 24.0
     signOut.position.top @= 19.0
     header.children ++= Vector(tenant, identity, sectionSwitch, signOut)

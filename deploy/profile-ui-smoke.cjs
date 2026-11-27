@@ -22,8 +22,8 @@ const { chromium } = require('playwright');
     const createdResponse = page.waitForResponse(r => r.url().endsWith('/api/deals') && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Ingest & Analyze', exact: true }).click();
     const created = await (await createdResponse).json();
-    await page.getByLabel('Financial period', {exact:true}).selectOption({label:'FY2023'});
-    await page.getByText(/matching values/).first().waitFor();
+    await page.getByRole('columnheader',{name:'FY2023',exact:true}).first().waitFor();
+    await page.getByRole('button',{name:/Revenue, FY2023:/}).waitFor();
     assert.equal(await page.getByRole('button', {name:'Policy',exact:true}).count(),0);
     await page.getByRole('button', { name: 'Judgments', exact: true }).click();
     const source = page.waitForEvent('filechooser');
@@ -37,15 +37,13 @@ const { chromium } = require('playwright');
       'Maturity date or stated target': 'October 26, 2029', 'Administrative agent or direct lender': 'Example lender',
       'Facility commitment (USD millions)': '20', 'Undrawn availability (USD millions)': '10',
       'Covenant threshold (multiple or fraction)': '4', 'Largest concentration (%)': '40',
-      'Concentration basis': 'Largest customer revenue share', 'Commodity-price-linked share (%)': '0',
-      'Ownership support rationale': 'Independent ownership', 'Profile review explanation': 'Analyst verified the synthetic supporting terms',
+      'What the largest concentration measures': 'Largest customer revenue share', 'Commodity-price-linked share (%)': '0',
+      'Ownership support rationale': 'Independent ownership', 'Review notes and assumptions': 'Analyst verified the synthetic supporting terms',
     };
     for (const [name, value] of Object.entries(fields)) await page.getByRole('textbox', { name, exact: true }).fill(value);
     await page.getByLabel('Covenant type',{exact:true}).selectOption({label:'Maximum net leverage'});
-    const draftResponse=page.waitForResponse(r=>r.url().endsWith('/profile-draft')&&r.request().method()==='POST');
     await page.getByRole('button',{name:'Save profile draft',exact:true}).click();
-    assert.equal((await draftResponse).status(),200);
-    await page.getByText('Changes saved.',{exact:true}).waitFor();
+    await page.getByText('Draft saved',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Reload',exact:true}).click();
     await page.getByRole('textbox',{name:'Borrower reference',exact:true}).waitFor();
     assert.equal(await page.getByRole('textbox',{name:'Facility commitment (USD millions)',exact:true}).inputValue(),'20');
@@ -53,8 +51,7 @@ const { chromium } = require('playwright');
     await page.getByLabel('Review section',{exact:true}).selectOption({label:'Judgments'});
     assert.equal(await page.getByRole('button',{name:'Judgments',exact:true}).isVisible(),false);
     await page.getByLabel('Review section',{exact:true}).selectOption({label:'Financials'});
-    await page.getByLabel('Financial period',{exact:true}).selectOption({label:'FY2025'});
-    const financialAmount=page.getByText('200',{exact:true}).filter({visible:true}).first();
+    const financialAmount=page.getByRole('button',{name:/Revenue, FY2025: 200/});
     await financialAmount.scrollIntoViewIfNeeded();
     const amountBox=await financialAmount.boundingBox();assert(amountBox&&amountBox.x>=0&&amountBox.x+amountBox.width<=390);
     await page.getByLabel('Review section',{exact:true}).selectOption({label:'Judgments'});
@@ -62,10 +59,14 @@ const { chromium } = require('playwright');
     await page.getByRole('button',{name:'Judgments',exact:true}).waitFor();
     await page.getByRole('textbox',{name:'Latest fiscal year',exact:true}).fill('invalid');
     await page.getByRole('button', { name: 'Build credit analysis', exact: true }).click();
-    const error=page.getByText('Complete the fiscal year, amounts, percentages and source selection with valid values.',{exact:true});
+    const error=page.getByText(/Latest fiscal year: enter a year such as 2025/);
     await error.waitFor();
-    await page.waitForFunction(()=>document.activeElement?.getAttribute('role')==='status');
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-invalid')==='true');
     await page.getByRole('textbox',{name:'Latest fiscal year',exact:true}).fill('2025');
+    await page.getByRole('textbox',{name:'Review notes and assumptions',exact:true}).fill('Autosaved review before leaving');
+    await page.getByRole('button',{name:'Memo',exact:true}).click();
+    await page.getByRole('button',{name:'Judgments',exact:true}).click();
+    assert.equal(await page.getByRole('textbox',{name:'Review notes and assumptions',exact:true}).inputValue(),'Autosaved review before leaving');
     await page.getByRole('button', { name: 'Build credit analysis', exact: true }).click();
     await page.getByText('Credit analysis', { exact: true }).waitFor();
     await page.getByText(/Net leverage: 1\.00x/).waitFor();

@@ -18,6 +18,11 @@ class WorkspacePanel(width: () => Double) extends Container {
   def processing: Boolean = importer.exists(_.processing) || detail.exists(_.processing)
   def canLeave: Boolean = importer.forall(_.canLeave) && detail.forall(_.canLeave)
 
+  def leave(after: () => Unit): Unit = detail match {
+    case Some(panel) => panel.leave(after)
+    case None => if (canLeave) after()
+  }
+
   private def portfolio(): Unit = {
     generation += 1
     importer = None

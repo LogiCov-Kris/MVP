@@ -11,6 +11,9 @@ import org.scalajs.dom.XMLHttpRequest
 import scala.util.Try
 
 object ApiClient {
+  def syndicate(id: String)(done: Either[String, Option[SyndicateView]] => Unit): Unit = get(s"/api/deals/$id/syndicate")(done)
+  def syndicateInvitations(done: Either[String, List[SyndicateView]] => Unit): Unit = get("/api/deals/syndicate-invitations")(done)
+  def syndicateAction(id: String, action: String, value: SyndicateRequest)(done: Either[String, SyndicateView] => Unit): Unit = post(s"/api/deals/$id/syndicate-$action", value)(done)
   def workspacePolicy(done: Either[String, WorkspacePolicy] => Unit): Unit = get("/api/deals/workspace-policy")(done)
   def saveWorkspacePolicy(value: WorkspacePolicy)(done: Either[String, WorkspacePolicy] => Unit): Unit = post("/api/deals/workspace-policy", value)(done)
   def publicLookup(value: IssuerLookup)(done: Either[String, PublicIssuer] => Unit): Unit = post("/api/deals/public-lookup", value)(done)
@@ -24,6 +27,7 @@ object ApiClient {
 
   def deals(done: Either[String, List[DealSummary]] => Unit): Unit = get("/api/deals")(done)
   def deal(id: String)(done: Either[String, WorkspaceDeal] => Unit): Unit = get(s"/api/deals/$id")(done)
+  def riskPrefill(id: String)(done: Either[String, List[ProfileSuggestion]] => Unit): Unit = get(s"/api/deals/$id/risk-prefill")(done)
   def creditDisclosures(id: String)(done: Either[String, List[ProfileDisclosure]] => Unit): Unit = get(s"/api/deals/$id/credit-disclosures")(done)
   def memoReview(id: String)(done: Either[String, MemoReviewDocument] => Unit): Unit = get(s"/api/deals/$id/review")(done)
   def create(value: CreateDealRequest)(done: Either[String, WorkspaceDeal] => Unit): Unit = post("/api/deals", value)(done)

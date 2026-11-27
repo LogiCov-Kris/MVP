@@ -37,4 +37,14 @@ class CreditDisclosuresSpec extends AnyFlatSpec with Matchers {
     val encoded = disclosure.replace("$ ", "&#36;&#160;").replace("65 %", "65&#160;%")
     CreditDisclosures.read(document, encoded).head.suggestions.find(_.field == ProfileField.Commitment).map(_.value) should be(Some("3500"))
   }
+  it should "recognize explicitly defined net leverage and leave multiple supported covenants for review" in {
+    val leverage = "The net leverage ratio means net debt divided by adjusted EBITDA, and is not to exceed 4.5 to 1."
+    val base = disclosure.replace("indebtedness to capitalization", "total liabilities to tangible net worth")
+    val values = CreditDisclosures.read(document, base + leverage).head.suggestions.map(s => s.field -> s.value).toMap
+    values(ProfileField.Covenant) should be("0")
+    values(ProfileField.Threshold) should be("4.5")
+    CreditDisclosures.read(document, disclosure + leverage).head.suggestions.exists(_.field == ProfileField.Covenant) should be(false)
+    CreditDisclosures.read(document, base + leverage.replace("net debt", "gross debt")).head.suggestions.exists(_.field == ProfileField.Covenant) should be(false)
+  }
+
 }

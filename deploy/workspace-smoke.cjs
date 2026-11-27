@@ -43,7 +43,7 @@ const { chromium } = require('playwright');
       })).status(), 404);
       await other.close();
     }
-    await page.getByText('Revenue', { exact: true }).filter({ visible: true }).first().click();
+    await page.getByRole('button', {name: /Revenue, FY2025:/}).click();
     await page.getByRole('textbox', { name: 'Corrected amount (USD millions)', exact: true }).fill('125');
     await page.getByRole('textbox', { name: 'Reason for correction', exact: true }).fill('Analyst reviewed the source and corrected transcription');
     await page.getByRole('button', { name: 'Save correction', exact: true }).click();

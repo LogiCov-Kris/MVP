@@ -1,7 +1,7 @@
 package logicov.ui
 
-import everyui.component.{Column, Component, Container, Select, TextInput}
-import everyui.layout.VerticalLayout
+import everyui.component.{Column, Component, Container, Row, Select, TextInput}
+import everyui.layout.{HorizontalLayout, VerticalLayout}
 import logicov.analysis.{CovenantKind, FacilityAction}
 import logicov.rating.Support
 import logicov.workspace.*
@@ -11,10 +11,57 @@ import reactify.*
 import scala.util.Try
 
 class CreditSetupPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Boolean, changed: () => Unit,
-                       canLeave: () => Boolean, submit: CreditSetupRequest => Unit, upload: DocumentRequest => Unit,
-                       error: String => Unit, saveDraft: ProfileDraftRequest => Unit) extends Container {
+                       submit: CreditSetupRequest => Unit, upload: DocumentRequest => Unit,
+                       error: String => Unit, draftSaved: WorkspaceDeal => Unit, reloadSaved: () => Unit) extends Container {
   layout @= Some(VerticalLayout(18.0))
   size.width := width()
+  private var revision = deal.revision
+  private var initialized = false
+  private var saving = false
+  private val saveFailure = Var(false)
+  private var timer = 0
+  private var queued = Option.empty[() => Unit]
+  private var lastSaved = List.empty[ProfileEntry]
+  private val draftStatus = WorkspaceStyle.text("Draft saves automatically", 13.0, muted = true)
+  def processing: Boolean = saving
+  def unsaved: Boolean = entries != lastSaved
+  private def entries: List[ProfileEntry] = (fields.toList.map((key, input) => ProfileEntry(key, input.value())) ++
+    selections.toList.map((key, input) => ProfileEntry(key, input.selected().toString)) ++
+    sources.lift(source.selected()).map(document => ProfileEntry(ProfileField.DocumentId, document.id))).sortBy(_.field.ordinal)
+  private def edited(): Unit = if (initialized) {
+    changed()
+    draftStatus.content @= "Unsaved changes"
+    dom.window.clearTimeout(timer)
+    timer = dom.window.setTimeout(() => if (node.el.isConnected && !saving) flush(() => ()), 1000)
+  }
+  def flush(after: () => Unit): Unit = {
+    dom.window.clearTimeout(timer)
+    if (saving) queued = Some(after)
+    else if (!unsaved) after()
+    else {
+      saving = true
+      val snapshot = entries
+      draftStatus.content @= "Saving draft..."
+      ApiClient.action(deal.id, "profile-draft", ProfileDraftRequest(revision, snapshot)) {
+        case Right(updated) =>
+          saving = false
+          saveFailure @= false
+          revision = updated.revision
+          lastSaved = snapshot
+          draftSaved(updated)
+          val next = queued.getOrElse(after)
+          queued = None
+          if (unsaved) flush(next)
+          else { draftStatus.content @= "Draft saved"; next() }
+        case Left(message) =>
+          saving = false
+          queued = None
+          saveFailure @= true
+          draftStatus.content @= "Draft not saved. Your entries are still here. Retry Save profile draft."
+          error(message)
+      }
+    }
+  }
   private val inner = () => width() - 48.0
   private val suggestions = ProfilePrefill.suggestions(deal)
   private val initialValues = suggestions.map(s => s.field -> s.value).toMap ++ deal.profileDraft.map(e => e.field -> e.value)
@@ -26,7 +73,7 @@ class CreditSetupPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Boo
     fields += key -> input
     input.size.width := inner()
     input.readOnly := busy()
-    input.value.attach(_ => changed())
+    input.value.attach(_ => edited())
     input
   }
   private def select(key: ProfileField, label: String, values: List[String], index: Int = 0): Select = {
@@ -37,11 +84,22 @@ class CreditSetupPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Boo
     input.size.height @= 46.0
     input.node.el.querySelector("select").setAttribute("aria-label", label)
     Val(busy()).attach(v => input.node.el.querySelector("select").asInstanceOf[dom.html.Select].disabled = v)
-    input.selected.attach(_ => changed())
+    input.selected.attach(_ => edited())
     input
   }
-  private val sources = deal.documents.filterNot(_.name.startsWith("generated-"))
-  private val source = select(ProfileField.Document, "Credit profile source", sources.map(_.name))
+  private val retained = deal.documents.filterNot(_.name.startsWith("generated-"))
+  private val sources = retained.filterNot(d => d.name.toLowerCase.endsWith(".json"))
+  private def sourceLabel(document: WorkspaceDocument): String = {
+    if (document.name.startsWith("sec-")) {
+      val filing = if (document.name.toLowerCase.contains("10-k")) "Annual SEC filing" else if (document.name.toLowerCase.contains("10-q")) "Quarterly SEC filing" else "SEC filing"
+      val period = "-(\\d{4})(\\d{2})(\\d{2})\\.".r.findFirstMatchIn(document.name).map(m => s"${m.group(1)}-${m.group(2)}-${m.group(3)}")
+      s"$filing · ${period.getOrElse(document.name.stripPrefix("sec-").take(20))}"
+    } else document.name
+  }
+  private val source = select(ProfileField.Document, "Credit profile source", sources.map(sourceLabel))
+  private val previousDocument = initialValues.get(ProfileField.DocumentId).orElse(
+    initialValues.get(ProfileField.Document).flatMap(_.toIntOption).flatMap(retained.lift).map(_.id))
+  source.selected @= previousDocument.fold(0)(id => sources.indexWhere(_.id == id))
   private val citation = field(ProfileField.Citation, "Source pages or section")
   private val identifier = field(ProfileField.Identifier, "Borrower reference", deal.publicIssuer.fold("")(_.ticker))
   private val year = field(ProfileField.Year, "Latest fiscal year", deal.grid.values.filter(_.period.label.startsWith("FY")).map(_.period.end.getYear).maxOption
@@ -56,13 +114,13 @@ class CreditSetupPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Boo
   private val covenant = select(ProfileField.Covenant, "Covenant type", List("Select the facility covenant", "Maximum net leverage", "Maximum debt to capitalization"))
   private val threshold = field(ProfileField.Threshold, "Covenant threshold (multiple or fraction)")
   private val concentration = field(ProfileField.Concentration, "Largest concentration (%)")
-  private val basis = field(ProfileField.ConcentrationBasis, "Concentration basis")
+  private val basis = field(ProfileField.ConcentrationBasis, "What the largest concentration measures")
   private val linked = field(ProfileField.PriceLinked, "Commodity-price-linked share (%)")
   private val customer = select(ProfileField.Customer, "Customer concentration", List("No customer above 10%", "Customer above 10%"))
   private val support = select(ProfileField.Support, "Ownership support", Support.values.toList.map(_.label), Support.values.indexOf(Support.Neutral))
   private val supportBasis = field(ProfileField.SupportBasis, "Ownership support rationale")
-  private val reason = field(ProfileField.Reason, "Profile review explanation")
-  private val attach = WorkspaceStyle.button("Attach supporting document", () => if (canLeave()) {
+  private val reason = field(ProfileField.Reason, "Review notes and assumptions")
+  private val attach = WorkspaceStyle.button("Attach supporting document", () => {
     val picker = dom.document.createElement("input").asInstanceOf[dom.html.Input]
     picker.`type` = "file"
     picker.accept = ".pdf,.csv,.xls,.xlsx,.txt,.md,.json"
@@ -72,32 +130,78 @@ class CreditSetupPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Boo
       else {
         val reader = new dom.FileReader()
         reader.onerror = _ => error("The supporting document could not be read.")
-        reader.onload = _ => upload(DocumentRequest(deal.revision, file.name, reader.result.toString.split(",", 2).last))
+        reader.onload = _ => flush(() => upload(DocumentRequest(revision, file.name, reader.result.toString.split(",", 2).last)))
         reader.readAsDataURL(file)
       }
     }
     picker.click()
   })
   attach.enabled := !busy()
-  private val save = WorkspaceStyle.button("Build credit analysis", () => {
-    if (covenant.selected() == 0) error("Select the actual facility covenant before building the analysis.")
-    else Try(CreditSetupRequest(deal.revision, identifier.value(), year.value().toInt, facilityKind.value(), FacilityAction.values(action.selected()),
-      maturity.value(), agent.value(), BigDecimal(commitment.value()), BigDecimal(availability.value()), CovenantKind.values(covenant.selected() - 1),
-      BigDecimal(threshold.value()), ebitda.value().split(",").toList.map(s => BigDecimal(s.trim)), BigDecimal(concentration.value()) / 100,
-      BigDecimal(linked.value()) / 100, basis.value(), Support.values(support.selected()), supportBasis.value(), customer.selected() == 1,
-      sources(source.selected()).id, citation.value(), reason.value())).toEither match {
-      case Left(_) => error("Complete the fiscal year, amounts, percentages and source selection with valid values.")
-      case Right(request) => submit(request)
+  private def validate(): Boolean = {
+    var problems = List.empty[(ProfileField, String)]
+    def problem(key: ProfileField, message: String): Unit = problems = problems :+ (key -> message)
+    val required = List(ProfileField.Identifier -> "Borrower reference", ProfileField.FacilityKind -> "Facility type",
+      ProfileField.Maturity -> "Maturity", ProfileField.Agent -> "Administrative agent or lender",
+      ProfileField.ConcentrationBasis -> "What the largest concentration measures",
+      ProfileField.SupportBasis -> "Ownership support rationale", ProfileField.Citation -> "Source pages or section",
+      ProfileField.Reason -> "Review notes and assumptions")
+    required.foreach { (key, label) => if (fields(key).value().trim.isEmpty) problem(key, s"$label is required.") }
+    if (!identifier.value().matches("[A-Za-z0-9.-]{1,20}")) problem(ProfileField.Identifier, "Borrower reference must contain 1 to 20 letters, numbers, periods or hyphens.")
+    if (!year.value().toIntOption.exists(y => y >= 1902 && y <= 2100)) problem(ProfileField.Year, "Latest fiscal year: enter a year such as 2025.")
+    def number(key: ProfileField, label: String, valid: BigDecimal => Boolean, hint: String): Unit =
+      if (!Try(BigDecimal(fields(key).value().trim.replace(",", ""))).toOption.exists(valid)) problem(key, s"$label: $hint")
+    number(ProfileField.Commitment, "Facility commitment", _ > 0, "enter a positive amount in USD millions.")
+    number(ProfileField.Availability, "Undrawn availability", _ >= 0, "enter zero or a positive amount in USD millions.")
+    if (Try(BigDecimal(availability.value().replace(",", "")) > BigDecimal(commitment.value().replace(",", ""))).getOrElse(false))
+      problem(ProfileField.Availability, "Undrawn availability cannot exceed the commitment.")
+    number(ProfileField.Threshold, "Covenant threshold", v => v > 0 && (covenant.selected() != 2 || v < 1), "enter a multiple such as 4.0, or a capitalization fraction such as 0.65.")
+    number(ProfileField.Concentration, "Largest concentration", v => v >= 0 && v <= 100, "enter a percentage from 0 to 100.")
+    number(ProfileField.PriceLinked, "Commodity-price-linked share", v => v >= 0 && v <= 100, "enter a percentage from 0 to 100.")
+    if (!Try(ebitda.value().split(",").toList.map(v => BigDecimal(v.trim))).toOption.exists(v => v.size == 3 && v.forall(_ > 0)))
+      problem(ProfileField.Ebitda, "Annual EBITDA: enter three positive amounts separated by commas, oldest year first. Zero or negative EBITDA requires methodology review.")
+    if (covenant.selected() <= 0) problem(ProfileField.Covenant, "Select the actual facility covenant.")
+    if (sources.lift(source.selected()).isEmpty) problem(ProfileField.Document, "Select a source document or attach the facility terms.")
+    fields.foreach { (key, input) => input.node.el.querySelector("input").setAttribute("aria-invalid", problems.exists(_._1 == key).toString) }
+    if (problems.nonEmpty) {
+      error("Please complete these fields:\n" + problems.map(_._2).distinct.mkString("\n"))
+      problems.headOption.flatMap(p => fields.get(p._1)).foreach { input =>
+        dom.window.setTimeout(() => { input.node.el.scrollIntoView(); input.node.el.querySelector("input").asInstanceOf[dom.html.Input].focus() }, 100)
+      }
     }
+    problems.isEmpty
+  }
+  private val save = WorkspaceStyle.button("Build credit analysis", () => {
+    if (validate()) flush(() => {
+      def amount(input: TextInput): BigDecimal = BigDecimal(input.value().trim.replace(",", ""))
+      sources.lift(source.selected()).foreach { document => submit(CreditSetupRequest(revision, identifier.value(), year.value().toInt, facilityKind.value(), FacilityAction.values(action.selected()),
+        maturity.value(), agent.value(), amount(commitment), amount(availability), CovenantKind.values(covenant.selected() - 1),
+        amount(threshold), ebitda.value().split(",").toList.map(s => BigDecimal(s.trim)), amount(concentration) / 100,
+        amount(linked) / 100, basis.value(), Support.values(support.selected()), supportBasis.value(), customer.selected() == 1,
+        document.id, citation.value(), reason.value())) }
+    })
   }, primary = true)
   save.enabled := !busy() && deal.publicIssuer.flatMap(_.methodologyIssue).isEmpty
-  private val draft = WorkspaceStyle.button("Save profile draft", () => saveDraft(ProfileDraftRequest(deal.revision,
-    fields.toList.map((key, input) => ProfileEntry(key, input.value())) ++ selections.toList.map((key, input) => ProfileEntry(key, input.selected().toString)))))
+  private val draft = WorkspaceStyle.button("Save profile draft", () => flush(() => ()))
   draft.enabled := !busy()
   private val disclosurePanel = Column(12.0)(WorkspaceStyle.paragraph("Loading disclosed facility terms...", inner))
   if (deal.publicIssuer.nonEmpty) ApiClient.creditDisclosures(deal.id) {
     case Left(message) => disclosurePanel.children @= Vector(WorkspaceStyle.paragraph(message, inner))
-    case Right(disclosures) => disclosurePanel.children @= (if (disclosures.isEmpty)
+    case Right(disclosures) =>
+      if (disclosures.size == 1 && deal.profileDraft.isEmpty && !unsaved) {
+        initialized = false
+        val disclosure = disclosures.head
+        disclosure.suggestions.foreach { entry =>
+          fields.get(entry.field).filter(_.value().trim.isEmpty).foreach(_.value @= entry.value)
+          if (entry.field == ProfileField.Covenant && covenant.selected() == 0) entry.value.toIntOption.foreach(v => covenant.selected @= v + 1)
+        }
+        if (citation.value().trim.isEmpty) {
+          source.selected @= sources.indexWhere(_.id == disclosure.documentId)
+          citation.value @= "Credit agreement disclosure in " + disclosure.documentName
+        }
+        lastSaved = entries
+        initialized = true
+      }
+      disclosurePanel.children @= (if (disclosures.isEmpty)
       Vector(WorkspaceStyle.paragraph("No unambiguous facility terms were identified in the latest retained filing. Review the source documents and enter the supported terms below.", inner))
     else disclosures.map { disclosure =>
       val use = WorkspaceStyle.button("Use these disclosed terms", () => {
@@ -110,7 +214,7 @@ class CreditSetupPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Boo
         }
         source.selected @= sources.indexWhere(_.id == disclosure.documentId)
         citation.value @= "Credit agreement disclosure in " + disclosure.documentName
-        changed()
+        edited()
       })
       use.enabled := !busy()
       val expanded = Var(false)
@@ -118,22 +222,78 @@ class CreditSetupPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Boo
       excerpt.visible := expanded()
       val toggle = WorkspaceStyle.button("Show filing excerpt", () => expanded @= !expanded())
       expanded.attach(value => toggle.node.el.setAttribute("aria-expanded", value.toString))
-      Column(10.0)(WorkspaceStyle.paragraph(disclosure.documentName, inner, 13.0),
-        WorkspaceStyle.paragraph(disclosure.suggestions.filter(s => Set(ProfileField.Agent, ProfileField.Commitment, ProfileField.Maturity).contains(s.field))
-          .map(s => s"${s.field}: ${s.value}${if (s.field == ProfileField.Commitment) " USD millions" else ""}").mkString("\n"), inner),
-        toggle, excerpt,
-        WorkspaceStyle.paragraph("Choose the facility being analyzed, review the cited terms, then amend them for your proposed deal. Ambiguous or unsupported terms remain blank.", inner), use)
+      val values = disclosure.suggestions.map(entry => entry.field -> entry.value).toMap
+      val covenantName = values.get(ProfileField.Covenant).map {
+        case "0" => "Maximum net leverage"
+        case "1" => "Maximum debt to capitalization"
+        case _ => "Review filing definition"
+      }.getOrElse("Not identified; review the filing")
+      val rows = List("Facility" -> values.getOrElse(ProfileField.FacilityKind, "Not identified"),
+        "Administrative agent" -> values.getOrElse(ProfileField.Agent, "Not identified"),
+        "Commitment (USD millions)" -> values.getOrElse(ProfileField.Commitment, "Not identified"),
+        "Available (USD millions)" -> values.getOrElse(ProfileField.Availability, "Not identified"),
+        "Maturity" -> values.getOrElse(ProfileField.Maturity, "Not identified"),
+        "Covenant" -> covenantName, "Threshold" -> values.getOrElse(ProfileField.Threshold, "Not identified"))
+      Column(10.0)(WorkspaceStyle.paragraph("Retained filing: " + sourceLabel(sources.find(_.id == disclosure.documentId).getOrElse(
+        WorkspaceDocument(disclosure.documentId, disclosure.documentName, "", "", 0L, ""))), inner, 13.0),
+        new TermsTablePanel(inner, rows), toggle, excerpt, use)
+
     }.toVector)
   } else disclosurePanel.children @= Vector(WorkspaceStyle.paragraph("Attach and cite the facility document below. SEC disclosures are available for public-company imports.", inner))
+  private val riskEvidence = Column(10.0)(WorkspaceStyle.paragraph("Checking retained annual disclosures for concentration and commodity exposure...", inner, 12.0))
+  if (deal.publicIssuer.nonEmpty) ApiClient.riskPrefill(deal.id) {
+    case Left(message) => riskEvidence.children @= Vector(WorkspaceStyle.paragraph("Source suggestions are unavailable: " + message + " Enter supported values or retry by reopening the review.", inner, 12.0))
+    case Right(found) =>
+      if (!unsaved) {
+        initialized = false
+        found.filterNot(s => deal.profileDraft.exists(_.field == s.field)).foreach { suggestion =>
+          fields.get(suggestion.field).filter(_.value().trim.isEmpty).foreach(_.value @= suggestion.value)
+        }
+        lastSaved = entries
+        initialized = true
+      }
+      riskEvidence.children @= (if (found.isEmpty) Vector(WorkspaceStyle.paragraph("No supported concentration or commodity-exposure figures were identified. Enter a sourced judgment; missing figures are not assumed to be zero.", inner, 12.0))
+        else found.filterNot(_.field == ProfileField.ConcentrationBasis).map { suggestion =>
+          val use = WorkspaceStyle.button("Use " + (if (suggestion.field == ProfileField.Concentration) "disclosed concentration" else "commodity exposure suggestion"), () => {
+            fields.get(suggestion.field).foreach(_.value @= suggestion.value)
+            if (suggestion.field == ProfileField.Concentration) found.find(_.field == ProfileField.ConcentrationBasis).foreach(v => basis.value @= v.value)
+          })
+          use.enabled := !busy()
+          Column(8.0)(WorkspaceStyle.paragraph(suggestion.value + "% · " + suggestion.explanation, inner, 13.0),
+            WorkspaceStyle.paragraph(suggestion.sources.map(_.describe).mkString("\n"), inner, 12.0), use)
+        }.toVector)
+  } else riskEvidence.children @= Vector.empty
   private val derived = suggestions.filter(_.field == ProfileField.Ebitda).map(s => WorkspaceStyle.paragraph(s.explanation + "\n" + s.sources.map(_.describe).mkString("\n"), inner, 12.0))
+  private val reloadDraft = WorkspaceStyle.button("Reload saved draft", () => {
+    if (saving) error("Wait for the current save to finish before reloading.")
+    else if (dom.window.confirm("Discard local draft entries and reload the latest saved version?")) reloadSaved()
+  })
+  reloadDraft.visible := saveFailure()
+  reloadDraft.enabled := !busy()
+  private val tools = Row(12.0)(draft, attach)
+  tools.layout := Some(if (inner() < 480.0) VerticalLayout(8.0) else HorizontalLayout(12.0))
+  private val disclosures = WorkspaceStyle.card(width, WorkspaceStyle.text("Disclosed facility terms", 18.0, bold = true),
+    WorkspaceStyle.paragraph("Choose a retained facility to fill the terms above. Review its covenant definition before using it for a proposed deal.", inner), disclosurePanel)
   children @= Vector(
-    WorkspaceStyle.card(width, WorkspaceStyle.text("Complete the credit profile", 20.0, bold = true),
-      WorkspaceStyle.paragraph(deal.publicIssuer.flatMap(_.methodologyIssue).getOrElse("Confirm the retained financials and complete the sourced inputs below. Missing grid values can be added in Financials."), inner),
-      WorkspaceStyle.paragraph("Add sourced facility terms and analyst judgments to run the risk rating and actual covenant test. The grid must include three fiscal years of cash flow and capital expenditures, plus the latest debt, cash, equity, revenue, interest and dividends.", inner),
-      WorkspaceStyle.paragraph("Save a draft at any point, then return to complete it. Amounts are USD millions; do not enter a missing value as zero.", inner), draft, attach, source, citation),
-    WorkspaceStyle.card(width, WorkspaceStyle.text("Disclosed facility terms", 18.0, bold = true), disclosurePanel),
-    WorkspaceStyle.card(width, (Vector[Component](WorkspaceStyle.text("Borrower and earnings", 18.0, bold = true), identifier, year, ebitda) ++ derived)*),
+    WorkspaceStyle.card(width, WorkspaceStyle.text("Credit review", 20.0, bold = true),
+      WorkspaceStyle.paragraph(deal.publicIssuer.flatMap(_.methodologyIssue).getOrElse("Review the financial basis and facility terms. Your draft saves automatically; building analysis remains an explicit action."), inner),
+      tools, draftStatus, reloadDraft),
     WorkspaceStyle.card(width, WorkspaceStyle.text("Facility and covenant", 18.0, bold = true), facilityKind, action, maturity, agent, commitment, availability, covenant, threshold,
-      WorkspaceStyle.paragraph("Enter 4.0 for a 4.0x leverage maximum or 0.60 for a 60% debt-to-capitalization maximum. Use the actual facility covenant.", inner, 12.0)),
-    WorkspaceStyle.card(width, WorkspaceStyle.text("Risk judgments", 18.0, bold = true), concentration, basis, linked, customer, support, supportBasis, reason, save))
+      WorkspaceStyle.paragraph("Use the actual facility covenant: 4.0 means 4.0x net leverage; 0.65 means 65% debt to capitalization. Other covenant definitions require review and must not be substituted.", inner, 12.0)),
+    disclosures,
+    WorkspaceStyle.card(width, (Vector[Component](WorkspaceStyle.text("Borrower and earnings", 18.0, bold = true), identifier, year, ebitda) ++ derived)*),
+    WorkspaceStyle.card(width, WorkspaceStyle.text("Risk judgments", 18.0, bold = true),
+      WorkspaceStyle.paragraph("Largest concentration is the share of revenue or activity represented by the largest segment, geography or customer. State which measure and period you used. Commodity-price-linked share measures earnings exposed to commodity prices; it does not mean a single commodity.", inner, 12.0),
+      concentration, basis, linked, riskEvidence, customer, support, supportBasis),
+    WorkspaceStyle.card(width, WorkspaceStyle.text("Evidence and review", 18.0, bold = true),
+      WorkspaceStyle.paragraph("Select the filing or supporting document for your entered terms, then give its page or section. Review notes explain assumptions or changes; they do not approve the memo.", inner, 12.0),
+      source, citation, reason, save))
+  lastSaved = entries
+  initialized = true
+  dom.window.addEventListener("beforeunload", (event: dom.Event) => {
+    if (node.el.isConnected && unsaved) {
+      event.preventDefault()
+      event.asInstanceOf[dom.BeforeUnloadEvent].returnValue = "Draft changes are still being saved."
+    }
+  })
 }
