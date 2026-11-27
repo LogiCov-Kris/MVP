@@ -219,7 +219,6 @@ class CreditSetupPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Boo
       use.enabled := !busy()
       val expanded = Var(false)
       val excerpt = WorkspaceStyle.paragraph(disclosure.excerpt, inner, 13.0)
-      excerpt.visible := expanded()
       val toggle = WorkspaceStyle.button("Show filing excerpt", () => expanded @= !expanded())
       expanded.attach(value => toggle.node.el.setAttribute("aria-expanded", value.toString))
       val values = disclosure.suggestions.map(entry => entry.field -> entry.value).toMap
@@ -234,9 +233,12 @@ class CreditSetupPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Boo
         "Available (USD millions)" -> values.getOrElse(ProfileField.Availability, "Not identified"),
         "Maturity" -> values.getOrElse(ProfileField.Maturity, "Not identified"),
         "Covenant" -> covenantName, "Threshold" -> values.getOrElse(ProfileField.Threshold, "Not identified"))
-      Column(10.0)(WorkspaceStyle.paragraph("Retained filing: " + sourceLabel(sources.find(_.id == disclosure.documentId).getOrElse(
-        WorkspaceDocument(disclosure.documentId, disclosure.documentName, "", "", 0L, ""))), inner, 13.0),
-        new TermsTablePanel(inner, rows), toggle, excerpt, use)
+      val sourceTitle = WorkspaceStyle.paragraph("Retained filing: " + sourceLabel(sources.find(_.id == disclosure.documentId).getOrElse(
+        WorkspaceDocument(disclosure.documentId, disclosure.documentName, "", "", 0L, ""))), inner, 13.0)
+      val table = new TermsTablePanel(inner, rows)
+      val panel = Column(10.0)()
+      panel.children := Vector(sourceTitle, table, toggle) ++ (if (expanded()) Vector(excerpt) else Vector.empty) ++ Vector(use)
+      panel
 
     }.toVector)
   } else disclosurePanel.children @= Vector(WorkspaceStyle.paragraph("Attach and cite the facility document below. SEC disclosures are available for public-company imports.", inner))
@@ -268,16 +270,18 @@ class CreditSetupPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Boo
     if (saving) error("Wait for the current save to finish before reloading.")
     else if (dom.window.confirm("Discard local draft entries and reload the latest saved version?")) reloadSaved()
   })
-  reloadDraft.visible := saveFailure()
   reloadDraft.enabled := !busy()
   private val tools = Row(12.0)(draft, attach)
   tools.layout := Some(if (inner() < 480.0) VerticalLayout(8.0) else HorizontalLayout(12.0))
   private val disclosures = WorkspaceStyle.card(width, WorkspaceStyle.text("Disclosed facility terms", 18.0, bold = true),
     WorkspaceStyle.paragraph("Choose a retained facility to fill the terms above. Review its covenant definition before using it for a proposed deal.", inner), disclosurePanel)
-  children @= Vector(
-    WorkspaceStyle.card(width, WorkspaceStyle.text("Credit review", 20.0, bold = true),
+  private val reviewHeader = WorkspaceStyle.card(width, WorkspaceStyle.text("Credit review", 20.0, bold = true),
       WorkspaceStyle.paragraph(deal.publicIssuer.flatMap(_.methodologyIssue).getOrElse("Review the financial basis and facility terms. Your draft saves automatically; building analysis remains an explicit action."), inner),
-      tools, draftStatus, reloadDraft),
+      tools, draftStatus)
+  private val reviewHeaderContents = reviewHeader.children()
+  reviewHeader.children := reviewHeaderContents ++ (if (saveFailure()) Vector(reloadDraft) else Vector.empty)
+  children @= Vector(
+    reviewHeader,
     WorkspaceStyle.card(width, WorkspaceStyle.text("Facility and covenant", 18.0, bold = true), facilityKind, action, maturity, agent, commitment, availability, covenant, threshold,
       WorkspaceStyle.paragraph("Use the actual facility covenant: 4.0 means 4.0x net leverage; 0.65 means 65% debt to capitalization. Other covenant definitions require review and must not be substituted.", inner, 12.0)),
     disclosures,

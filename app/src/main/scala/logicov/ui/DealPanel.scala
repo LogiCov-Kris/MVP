@@ -50,12 +50,10 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
     WorkspaceStyle.button("Reload", () => leave(() => reload())))
   private val tabs = Row(8.0)()
   toolbar.layout := Some(if (width() < 280.0) VerticalLayout(8.0) else HorizontalLayout(10.0))
-  tabs.visible := width() >= 700.0
   private val tabNames = List("Overview", "Financials", "Judgments", "Memo", "Syndicate", "History")
   private val mobileTabs = new Select(tabNames)
   mobileTabs.size.width := width()
   mobileTabs.size.height @= 46.0
-  mobileTabs.visible := width() < 700.0
   mobileTabs.node.el.querySelector("select").setAttribute("aria-label", "Review section")
   mobileTabs.selected.attach { index =>
     val selected = tabNames(index)
@@ -64,7 +62,6 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
       if (selected != tab) mobileTabs.selected @= tabNames.indexOf(tab)
     }
   }
-  children := Vector(toolbar, heading, state) ++ Vector(mobileTabs, tabs) ++ Vector(status, content)
 
   def processing: Boolean = busy() || reviewPanel.exists(_.processing) || creditPanel.exists(_.processing) || syndicatePanel.exists(_.processing)
   def canLeave: Boolean = !processing && reviewPanel.forall(_.canLeave) && syndicatePanel.forall(_.canLeave) && (!(dirty || creditPanel.exists(_.unsaved)) || dom.window.confirm("Discard your unsaved changes?"))
@@ -121,7 +118,9 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
     link.click()
   }
   private def render(): Unit = {
-    children @= (if (deal.stage == DealStage.Generating) Vector(toolbar, status, content) else Vector(toolbar, heading, state) ++ Vector(mobileTabs, tabs) ++ Vector(status, content))
+    children := (if (deal.stage == DealStage.Generating) Vector(toolbar) else
+      Vector(toolbar, heading, state) ++ (if (width() < 700.0) Vector(mobileTabs) else Vector(tabs))) ++
+      (if (message().nonEmpty) Vector(status) else Vector.empty) ++ Vector(content)
     heading.content @= deal.title
     state.content @= s"${WorkspaceStyle.stageLabel(deal.stage)} · Revision ${deal.revision} · ${deal.grid.values.size} cited values · ${deal.issues.indices.count(i => !deal.dispositions.contains(i.toString))} open review items"
     mobileTabs.selected @= tabNames.indexOf(tab)
