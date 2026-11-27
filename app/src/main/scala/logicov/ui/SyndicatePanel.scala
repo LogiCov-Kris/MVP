@@ -30,6 +30,7 @@ class SyndicatePanel(width: () => Double, deal: WorkspaceDeal) extends Container
   private def rolePicker(value: SyndicateRole): Select = {
     val input = new Select("Select the bank's role" :: SyndicateRole.values.toList.map(_.label))
     input.selected @= value.ordinal + 1
+    input.size.height @= 46.0
     input.size.width := inner()
     input.node.el.querySelector("select").setAttribute("aria-label", "Bank role for this deal")
     input.selected.attach(_ => dirty = true)
