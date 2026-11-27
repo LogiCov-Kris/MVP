@@ -41,6 +41,47 @@ const { chromium } = require('playwright');
       assert.equal((await other.request.post(base + '/api/deals/' + saved.id + '/approve', {
         headers: { 'X-LogiCov-Request': '1' }, data: { revision: saved.revision, reason: 'Cross-tenant attempt' },
       })).status(), 404);
+      const post = async (client, id, action, data, expected = 200) => {
+        const response = await client.post(base + '/api/deals/' + id + '/syndicate-' + action,
+          {headers: {'X-LogiCov-Request':'1'}, data});
+        assert.equal(response.status(), expected, await response.text());
+        return response.json();
+      };
+      const memberSession = await (await other.request.get(base + '/api/session')).json();
+      const originalRequest = (await savedResponse).request().postDataJSON();
+      const memberCreated = await other.request.post(base + '/api/deals', {
+        headers: {'X-LogiCov-Request':'1'}, data: {...originalRequest, title:'Participating bank review'}
+      });
+      assert.equal(memberCreated.status(),200,await memberCreated.text());
+      const memberDeal = await memberCreated.json();
+      await page.getByRole('button',{name:'Syndicate',exact:true}).click();
+      await page.getByLabel('Bank role for this deal',{exact:true}).selectOption({label:'Lead Arranger and Agent'});
+      await page.getByRole('button',{name:'Open syndicated deal',exact:true}).click();
+      await page.getByText(/Open: the Lead Arranger manages membership/).waitFor();
+      let syndicate = await (await page.request.get(base+'/api/deals/'+saved.id+'/syndicate')).json();
+      const assignment = {revision:syndicate.revision,syndicateId:syndicate.id,workspaceId:memberSession.tenantId,
+        bankName:'Participating bank',role:'Participant',reason:'Syndicate integration verification'};
+      await post(other.request,memberDeal.id,'join',assignment,404);
+      syndicate = await post(page.request,saved.id,'role',assignment);
+      assignment.revision = syndicate.revision;
+      await post(page.request,saved.id,'close',assignment,400);
+      assert((await (await other.request.get(base+'/api/deals/syndicate-invitations')).json()).some(i=>i.id===syndicate.id));
+      const joined = await post(other.request,memberDeal.id,'join',assignment);
+      assert.equal(joined.lead,false);assert.equal(joined.members.length,1);
+      await post(other.request,memberDeal.id,'role',{...assignment,role:'Agent'},400);
+      await post(other.request,memberDeal.id,'close',assignment,400);
+      syndicate = await post(page.request,saved.id,'role',{...assignment,role:'Agent'});
+      await post(page.request,saved.id,'role',assignment,409);
+      assignment.revision = syndicate.revision;
+      syndicate = await post(page.request,saved.id,'close',assignment);
+      assert(syndicate.closedAt);
+      await post(page.request,saved.id,'role',{...assignment,revision:syndicate.revision},400);
+      assert.equal((await other.request.get(base+'/api/deals/'+saved.id+'/files/'+saved.documents[0].id)).status(),404);
+      await page.getByRole('button',{name:'Financials',exact:true}).click();
+      await page.getByRole('button',{name:'Syndicate',exact:true}).click();
+      await page.getByText(/Membership and roles are locked/).waitFor();
+      assert.equal(await page.getByRole('button',{name:'Assign role and invite bank',exact:true}).count(),0);
+      await page.getByRole('button',{name:'Financials',exact:true}).click();
       await other.close();
     }
     await page.getByRole('button', {name: /Revenue, FY2025:/}).click();
