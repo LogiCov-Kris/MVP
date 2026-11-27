@@ -35,7 +35,7 @@ object PublicRiskPrefill {
     val candidates = List("RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues").flatMap { concept =>
       val values = annual.filter(_.concept == concept)
       values.filter(_.dimensions.contains("StatementGeographicalAxis")).groupBy(_.dimensions - "StatementGeographicalAxis").toList
-        .sortBy((dimensions, _) => (dimensions.size, dimensions.toList.sorted.mkString)).flatMap { (dimensions, facts) =>
+        .sortBy((dimensions, facts) => (dimensions.size, -facts.map(_.amount).sum, dimensions.toList.sorted.mkString)).flatMap { (dimensions, facts) =>
           val members = facts.groupBy(_.dimensions("StatementGeographicalAxis"))
           val unambiguous = members.values.forall(v => v.map(_.amount).distinct.size == 1)
           val totals = values.filter(_.dimensions == dimensions).map(_.amount).distinct

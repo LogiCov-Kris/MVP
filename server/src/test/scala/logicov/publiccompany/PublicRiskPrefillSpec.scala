@@ -23,6 +23,25 @@ class PublicRiskPrefillSpec extends AnyFlatSpec with Matchers {
     suggestions.head.sources.head.describe should include("source-hash")
     suggestions.exists(_.field == ProfileField.PriceLinked) should be(false)
   }
+  it should "prefer the broadest reconciled revenue scope over an alphabetically earlier product" in {
+    def scoped(prefix: String, product: String, total: String, north: String, south: String): String = {
+      new String(filing(total), StandardCharsets.UTF_8)
+        .replace("id=\"all\"", s"id=\"${prefix}all\"").replace("id=\"north\"", s"id=\"${prefix}north\"").replace("id=\"south\"", s"id=\"${prefix}south\"")
+        .replace("contextRef=\"all\"", s"contextRef=\"${prefix}all\"").replace("contextRef=\"north\"", s"contextRef=\"${prefix}north\"").replace("contextRef=\"south\"", s"contextRef=\"${prefix}south\"")
+        .replace("</xbrli:identifier></xbrli:entity>", s"</xbrli:identifier><xbrli:segment><xbrldi:explicitMember dimension=\"srt:ProductOrServiceAxis\">example:$product</xbrldi:explicitMember></xbrli:segment></xbrli:entity>")
+        .replace("<xbrli:segment><xbrldi:explicitMember dimension=\"srt:StatementGeographicalAxis\">", s"<xbrli:segment><xbrldi:explicitMember dimension=\"srt:ProductOrServiceAxis\">example:$product</xbrldi:explicitMember><xbrldi:explicitMember dimension=\"srt:StatementGeographicalAxis\">")
+        .replace(">60</ix:nonFraction>", s">$north</ix:nonFraction>").replace(">40</ix:nonFraction>", s">$south</ix:nonFraction>")
+    }
+    val broad = scoped("b", "WholeBusinessMember", "1000", "800", "200")
+    val small = scoped("s", "AncillaryProductMember", "100", "60", "40")
+    val contexts = "(?s)<xbrli:context.*?</xbrli:context>".r.findAllIn(small).mkString
+    val facts = "(?s)<ix:nonFraction.*?</ix:nonFraction>".r.findAllIn(small).mkString
+    val combined = broad.replace("</ix:header>", contexts + "</ix:header>").replace("</body>", facts + "</body>")
+    val found = PublicRiskPrefill.read(document, combined.getBytes(StandardCharsets.UTF_8), 2025)
+    found.find(_.field == ProfileField.Concentration).map(_.value) should be(Some("80.0000"))
+    found.find(_.field == ProfileField.ConcentrationBasis).map(_.value).getOrElse("") should include("Whole Business")
+  }
+
   it should "leave nonreconciling, ambiguous and wrong-period figures blank" in {
     PublicRiskPrefill.read(document, filing(total = "120"), 2025) should be(Nil)
     PublicRiskPrefill.read(document, filing(duplicate = "65"), 2025) should be(Nil)
