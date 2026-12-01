@@ -120,8 +120,9 @@ jobs:
           node deploy/browser-smoke.cjs
           node deploy/workspace-smoke.cjs
           node deploy/profile-ui-smoke.cjs
-          LOGICOV_TEST_EMAIL=reference-smoke@example.test node deploy/reference-ui-smoke.cjs
           LOGICOV_TEST_EMAIL=reference-smoke@example.test node deploy/reference-acceptance.cjs
+          LOGICOV_TEST_EMAIL=reference-smoke@example.test LOGICOV_TEST_OUTPUT=target/reference-acceptance ./deploy/tools.sh verify-artifacts
+          LOGICOV_TEST_EMAIL=reference-smoke@example.test node deploy/reference-ui-smoke.cjs
           docker stop logicov-smoke
       - name: Retain reference acceptance artifacts
         if: always()
