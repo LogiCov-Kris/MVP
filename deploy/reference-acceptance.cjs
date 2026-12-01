@@ -21,14 +21,14 @@ const { request } = require('playwright');
       assert(deal,'Missing reference '+ticker);
       const url='/api/deals/'+deal.id;
       const originalHash=deal.documents[0].sha256;
-      const post=async(route,body)=>{
+      const post=async(route,body,expected=200)=>{
         const response=await context.post(url+'/'+route,{data:{revision:deal.revision,...body}});
-        assert.equal(response.status(),200,await response.text());
+        assert.equal(response.status(),expected,(await response.text()).slice(0,1000));
         deal=await response.json();
       };
       for(let i=0;i<deal.issues.length;i++) await post('issues',{issue:i,reason:'Automated reference acceptance: retained fixture discrepancy remains documented; no source value substituted.'});
       await post('approve',{reason:'Isolated release acceptance on retained reference package; no customer lending decision.'});
-      await post('resume',{});
+      await post('resume',{},202);
       const deadline=Date.now()+180000;
       while(!deal.memo && Date.now()<deadline) {
         assert.notEqual(deal.stage,'DealStage.Failed',deal.failure);
