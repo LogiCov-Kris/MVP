@@ -157,7 +157,9 @@ class ImportReviewPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Bo
   body.children ++= suggested
   body.children += details
   private val toggle = WorkspaceStyle.button("Review statement layout", () => open @= !open())
-  children := (if (deal.record.isEmpty && deal.publicIssuer.isEmpty && documents.nonEmpty) Vector(WorkspaceStyle.card(width,
-    WorkspaceStyle.text("Resolve extraction issues", 18.0, bold = true), toggle)) ++ (if (open()) Vector(WorkspaceStyle.card(width, body)) else Vector.empty) else Vector.empty)
+  private val heading = WorkspaceStyle.card(width, WorkspaceStyle.text("Resolve extraction issues", 18.0, bold = true), toggle)
+  private val contents = WorkspaceStyle.card(width, body)
+  children := (if (deal.record.isEmpty && deal.publicIssuer.isEmpty && documents.nonEmpty)
+    Vector(heading) ++ (if (open()) Vector(contents) else Vector.empty) else Vector.empty)
   def processing: Boolean = pending()
 }

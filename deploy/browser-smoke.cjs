@@ -33,8 +33,9 @@ const { chromium } = require('playwright');
     await page.waitForFunction(()=>[...document.querySelectorAll('[role=button],button')].some(b=>b.textContent.includes('Ingest & Analyze')&&b.getAttribute('aria-disabled')==='false'));
     [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/deals')&&r.request().method()==='POST'),ingest.click()]);
   } catch(error) {
+    console.error('Intake failure: '+JSON.stringify({errors,message:error.message}));
     await fs.mkdir('target/reference-acceptance',{recursive:true});
-    await page.screenshot({path:'target/reference-acceptance/intake-failure.png'});
+    await page.screenshot({path:'target/reference-acceptance/intake-failure.png',timeout:5000});
     console.error('Intake diagnostics: '+JSON.stringify({errors,text:(await page.locator('body').innerText()).slice(-4000)}));
     throw error;
   }
