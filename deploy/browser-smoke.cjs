@@ -1,10 +1,11 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
 const { chromium } = require('playwright');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  try {
   const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(30000);
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('Browser error: '+e.message.replaceAll(process.env.LOGICOV_TEST_PASSWORD||'__unset__','[redacted]'));});
   const base=process.env.LOGICOV_TEST_URL||'http://127.0.0.1:18300';
   await page.emulateMedia({colorScheme:'dark'});
   await page.goto(base);await page.getByLabel('Appearance',{exact:true}).waitFor();
@@ -27,8 +28,17 @@ const { chromium } = require('playwright');
   await page.locator('input[name=borrower]').fill('Browser Example');assert.equal(await ingest.getAttribute('aria-disabled'),'true');
   await page.getByRole('region',{name:'Statement upload'}).evaluate(el=>{const transfer=new DataTransfer();transfer.items.add(new File(['Account,2025\nRevenue,1200\nCash,50\nUnknown row,5\n'],'financials.csv',{type:'text/csv'}));el.dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:transfer}));});
   await page.getByLabel('Statement units',{exact:true}).selectOption({label:'USD thousands'});
-  const saved=page.waitForResponse(r=>r.url().endsWith('/api/deals')&&r.request().method()==='POST');await ingest.click();
-  const deal=await(await saved).json();assert.equal(deal.grid.entity,'Browser Example');assert.equal(deal.grid.values.find(v=>v.item==='Revenue').value,1.2);assert(deal.issues.length>0);
+  let response;
+  try {
+    await page.waitForFunction(()=>[...document.querySelectorAll('[role=button],button')].some(b=>b.textContent.includes('Ingest & Analyze')&&b.getAttribute('aria-disabled')==='false'));
+    [response]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/deals')&&r.request().method()==='POST'),ingest.click()]);
+  } catch(error) {
+    await fs.mkdir('target/reference-acceptance',{recursive:true});
+    await page.screenshot({path:'target/reference-acceptance/intake-failure.png'});
+    console.error('Intake diagnostics: '+JSON.stringify({errors,text:(await page.locator('body').innerText()).slice(-4000)}));
+    throw error;
+  }
+  const deal=await response.json();assert.equal(deal.grid.entity,'Browser Example');assert.equal(deal.grid.values.find(v=>v.item==='Revenue').value,1.2);assert(deal.issues.length>0);
   await page.getByText('Financial statements',{exact:true}).waitFor();
   await page.getByRole('button',{name:/Revenue, FY2025:/}).click();
   await page.getByRole('textbox',{name:'Corrected amount (USD millions)',exact:true}).waitFor();
@@ -40,4 +50,4 @@ const { chromium } = require('playwright');
   assert.equal(await page.locator('input[name=password]').inputValue(),'');assert.deepEqual(errors,[]);
   console.log('Guided intake browser passed: login, reload, required fields, upload, units, cited data verification, dirty-edit protection and logout');
  } finally {await browser.close();}
-})().catch(e=>{console.error(e);process.exitCode=1});
+})().catch(e=>{console.error(e.message.replaceAll(process.env.LOGICOV_TEST_PASSWORD||'__unset__','[redacted]'));process.exitCode=1});
