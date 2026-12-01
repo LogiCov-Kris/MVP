@@ -33,15 +33,10 @@ object WorkspaceMemo {
           generatedEvidence = draft.context.narratives
           generatedTexts = draft.texts
           val context = draft.context
-          val appendix = draft.review.appendix
-          val sourceList = links.map((name, url) => s"<p><a href=\"${escape(url)}\">${escape(name)}</a></p>").mkString
-          val html = MemoRenderer.render(draft.template, context, title => {
+          val html = draft.exportHtml(auditUrl, title => {
             renderedSections = renderedSections :+ title
             progress(GenerationProgress(GenerationPhase.Rendering, renderedSections, WorkspaceDraft.sectionTitles))
           })
-            .replace("href=\"#", "href=\"#evidence-")
-            .replace("#evidence-evidence-", "#evidence-")
-            .replace("</body>", s"<section id=\"citations\"><h2>Source Appendix</h2>$sourceList$appendix</section></body>")
           html -> MemoRenderer.audit(context, links)
         case None =>
           val rows = deal.grid.values.map { v => s"<tr><td>${escape(v.item.toString)}</td><td>${escape(v.period.label)}</td><td>${v.value}</td><td>${escape(v.source.describe)}</td></tr>" }.mkString

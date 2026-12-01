@@ -37,4 +37,16 @@ class MemoReviewSpec extends AnyFlatSpec with Matchers {
     val circular = deal.copy(narratives = Map("Executive Summary" -> "{{narrative.Financial Analysis}}", "Financial Analysis" -> "{{narrative.Executive Summary}}"))
     intercept[IllegalArgumentException](WorkspaceDraft.prepare(circular))
   }
+  it should "export a concise memo with a separate linked audit and preserve inline review evidence" in {
+    val draft = WorkspaceDraft.prepare(deal)
+    val url = "https://example.test/api/deals/review/files/audit"
+    val html = draft.exportHtml(url)
+    html.split("id=\"financials\"", -1).length should be(2)
+    html should include("id=\"analyst-inputs\"")
+    html should include("id=\"rating-map\"")
+    html should include(s"$url#narrative-0.0")
+    html should not include "href=\"#evidence-"
+    html should not include "id=\"evidence-"
+    draft.review.appendix should include("id=\"evidence-narrative-0.0\"")
+  }
 }

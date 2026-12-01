@@ -3,7 +3,7 @@ package logicov.workspace
 import fabric.io.JsonParser
 import fabric.rw.*
 import logicov.analysis.CreditAnalysis
-import logicov.memo.{MemoBlock, MemoContext, MemoRenderer, MemoTemplate, NarrativeText}
+import logicov.memo.{MemoBlock, MemoContext, MemoRenderer, MemoSection, MemoTemplate, NarrativeText}
 
 import java.nio.charset.StandardCharsets
 import java.time.LocalDate
@@ -11,6 +11,17 @@ import scala.collection.mutable
 import scala.util.matching.Regex
 
 case class WorkspaceDraft(template: MemoTemplate, context: MemoContext, texts: Map[String, String], supplement: String) {
+  def exportHtml(auditUrl: String, rendered: String => Unit = _ => ()): String = {
+    val external = context.copy(values = context.values.updated("source.audit", auditUrl),
+      tables = context.tables.view.mapValues(t => t.copy(links = t.links.view.mapValues { link =>
+        if (link.startsWith("#evidence-")) auditUrl + "#" + link.stripPrefix("#evidence-") else link
+      }.toMap)).toMap)
+    val appendix = MemoSection("Source Appendix", List(MemoBlock.Table("analyst-inputs"), MemoBlock.Table("rating-map")))
+    val html = MemoRenderer.render(template.copy(sections = template.sections :+ appendix), external,
+      title => if (title != "Source Appendix") rendered(title))
+    html.replace("</body>", s"<section><h2>Source audit and review history</h2><p><a href=\"${WorkspaceDraft.escape(auditUrl)}\">Open calculation details, retained sources and audit history</a></p>$supplement</section></body>")
+  }
+
   def review: MemoReviewDocument = {
     val sections = template.sections.filter(s => WorkspaceDraft.sectionTitles.contains(s.title)).zipWithIndex.map { (section, index) =>
       val local = context.copy(narratives = context.narratives.collect {
