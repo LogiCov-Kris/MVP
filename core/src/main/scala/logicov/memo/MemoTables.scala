@@ -209,7 +209,7 @@ object MemoTables {
       List("EBITDA at the threshold, constant debt ($ millions)", Format.millions(e)),
       List("EBITDA decline to reach the threshold", Format.percent(1 - e / analysis.ratios.ebitda, 0))
     )) ++ analysis.stress.flatMap(_.capitalizationCovenant).toList.map { test =>
-      List("Equity decline to reach the threshold, constant debt", Format.percent(test.equityDeclineToThreshold))
+      List("Equity decline to reach the threshold, constant debt", test.equityDeclineToThreshold.fold("Not applicable: nonpositive equity or already in breach")(Format.percent(_)))
     }, Some(if (c.covenant.indicative) "Indicative threshold: the agreement level was not in the file."
       else "Calculated from reported figures; the compliance-certificate figure governs."))
   }
@@ -221,7 +221,7 @@ object MemoTables {
         val r = grid.run(scenario)
         val actual = kind match {
           case CovenantKind.MaxNetLeverage => r.leverage
-          case CovenantKind.MaxDebtToCapitalization => grid.capitalizationCovenant.map(_.actual(scenario.addedDebt, scenario.equityChange))
+          case CovenantKind.MaxDebtToCapitalization => grid.capitalizationCovenant.flatMap(_.actualOption(scenario.addedDebt, scenario.equityChange))
         }
         val result = r.covenantHeadroom.fold(NotMeaningful)(h => if (h < 0) "Breach" else "Within limit") +
           (if (analysis.covenant.covenant.indicative) " (indicative)" else "")
@@ -230,12 +230,12 @@ object MemoTables {
           result, Format.millions(r.cashAfterCapexAndDividends))
       }
     }
-    val reverse = analysis.stress.flatMap(_.capitalizationCovenant).toList.map { c =>
-      List(s"Reverse: equity falls ${Format.percent(c.equityDeclineToThreshold)} at constant debt", "Not applicable",
+    val reverse = analysis.stress.flatMap(_.capitalizationCovenant).toList.flatMap { c => c.equityDeclineToThreshold.map { decline =>
+      List(s"Reverse: equity falls ${Format.percent(decline)} at constant debt", "Not applicable",
         Format.percent(c.threshold), Format.percent(c.threshold), Format.percent(0), "At limit", "Not modeled")
-    }
+    }}
     val assumptions = if (kind == CovenantKind.MaxDebtToCapitalization)
-      "The covenant is debt / capitalization, not EBITDA leverage. Debt and equity are held constant in EBITDA-only scenarios, so covenant headroom does not change. Losses, retained earnings, cash-funded debt repayments and new borrowing are not automatically modeled. "
+      "The covenant is debt / capitalization, not EBITDA leverage. Debt and equity are held constant in EBITDA-only scenarios, so covenant headroom does not change. A nonpositive stressed capitalization has no meaningful ratio and requires separate review, not a passing result. Losses, retained earnings, cash-funded debt repayments and new borrowing are not automatically modeled. "
     else "The covenant proxy is net debt / EBITDA, with debt held constant except where the scenario explicitly adds debt. "
     MemoTable("COVENANT SENSITIVITY", List("Scenario", "EBITDA ($ mm)", "Covenant ratio", "Limit", "Headroom", "Result", "Cash after capex and dividends ($ mm)"), rows ++ reverse,
       Some(assumptions + "EBITDA reductions flow one-for-one to operating cash flow; interest, capex and dividends remain at the historical base. 20%, 30% and 40% reductions are sensitivities, not forecasts. Agreement definitions and the compliance certificate govern."))

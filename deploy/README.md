@@ -8,7 +8,7 @@ This release includes saved deal uploads, sourced credit profiles, grid correcti
 
 Build the [operator tools](TOOLS.md) with `./deploy/tools.sh build` before running their commands below.
 
-Requirements: Java 25, sbt 2.0.9, Docker; Terraform 1.14.0 for infrastructure checks. Node and Playwright 1.64.1 are needed for browser smoke tests. Some framework snapshots currently exist only in the local build repository. CI installs a reviewed binary dependency bundle from a private repository release before resolving the remaining dependencies. A GitHub Packages read token in `GITHUB_TOKEN` supports packages outside that bundle; the optional CI secret `OUTR_PACKAGES_TOKEN` must have access to those packages if the default repository token does not.
+Requirements: Java 25, sbt 2.0.9, Docker; Terraform 1.14.0 for infrastructure checks. Node and Playwright 1.64.1 are needed for browser smoke tests. CI installs a reviewed binary dependency bundle from the private GCP build-dependencies bucket using workload identity federation and verifies the pinned checksum before resolving remaining dependencies. A GitHub Packages read token in `GITHUB_TOKEN` supports packages outside that bundle.
 
 ```bash
 ./deploy/dev-postgres.sh
@@ -46,7 +46,7 @@ The password prompt hides input. Noninteractive execution reads one line from st
 target/runtime/bin/logicov-server -main logicov.auth.ProvisionApp '--tenant-id=TENANT_ID' 'second@example.com'
 ```
 
-Provisioning refuses existing email addresses and never resets an existing account's password. Tenant membership changes and account lifecycle administration are not exposed through public APIs in this release.
+Provisioning refuses existing email addresses and never resets an existing account's password. Authorized administrators manage invitations, account access and workspace membership through the separate Admin section. See [USERS.md](USERS.md) for roles and lifecycle controls.
 
 Run the server with `target/runtime/bin/logicov-server`. For a Linux host using the local PostgreSQL container, run the image with `--network host`, an explicit JDBC URL at `127.0.0.1:25432`, and the desired `PORT`. Do not publish the development instance on the public internet.
 

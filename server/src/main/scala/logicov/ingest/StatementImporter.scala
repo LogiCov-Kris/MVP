@@ -10,21 +10,34 @@ import scala.collection.mutable.ListBuffer
 object StatementImporter {
   val MaxBytes: Int = 5 * 1024 * 1024
 
+  def review(filename: String, bytes: Array[Byte], options: ImportOptions): ImportReview = {
+    val result = run(filename, bytes, options)
+    val extracted = rows(filename, bytes, options).flatMap { row =>
+      row.cells.headOption.filter(_.text.trim.nonEmpty).map { first =>
+        ExtractionRow(first.text.trim, first.location, row.cells.drop(1).map(_.text), StatementLabels.find(first.text.trim, options.mappings))
+      }
+    }
+    ImportReview(result, extracted, options)
+  }
+
+  private def rows(filename: String, bytes: Array[Byte], options: ImportOptions): List[StatementRow] =
+    filename.toLowerCase(Locale.ROOT).split('.').last match {
+      case "csv" => CsvStatements.read(bytes)
+      case "xls" | "xlsx" => WorkbookStatements.read(bytes)
+      case "pdf" => PdfStatements.read(bytes, options)
+      case _ => throw new IllegalArgumentException("Layout review supports PDF, CSV, XLS and XLSX")
+    }
+
   def run(filename: String, bytes: Array[Byte], options: ImportOptions): ImportResult = {
     options.validate()
     require(filename.nonEmpty && filename.length <= 200 && !filename.exists(c => c == '/' || c == '\\' || c.isControl), "Invalid filename")
     require(bytes.nonEmpty && bytes.length <= MaxBytes, "Upload must contain between 1 byte and 5 MB")
     if (Set("xbrl", "xml").contains(filename.toLowerCase(Locale.ROOT).split('.').last)) return XbrlStatements.read(filename, bytes, options)
-    val rows = filename.toLowerCase(Locale.ROOT).split('.').last match {
-      case "csv" => CsvStatements.read(bytes)
-      case "xls" | "xlsx" => WorkbookStatements.read(bytes)
-      case "pdf" => PdfStatements.read(bytes, options)
-      case _ => throw new IllegalArgumentException("Supported formats: PDF, CSV, XLS and XLSX")
-    }
+    val sourceRows = rows(filename, bytes, options)
     val sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
     val issues = ListBuffer.empty[ImportIssue]
     val values = ListBuffer.empty[GridValue]
-    rows.foreach { row =>
+    sourceRows.foreach { row =>
       row.cells.headOption.foreach { first =>
         val label = first.text.trim
         val header = Set("lineitem", "account", "description").contains(StatementLabels.normalize(label))
@@ -57,6 +70,6 @@ object StatementImporter {
     }
     val grid = GoldenGrid(options.entity.trim, values.toList)
     if (values.isEmpty) issues += ImportIssue(ImportIssueKind.Empty, filename, "No financial values were extracted")
-    ImportResult(grid, filename, sha, issues.toList ++ GridValidation.check(grid), rows.size)
+    ImportResult(grid, filename, sha, issues.toList ++ GridValidation.check(grid), sourceRows.size)
   }
 }

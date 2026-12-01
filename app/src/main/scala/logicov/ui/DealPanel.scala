@@ -26,6 +26,7 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
   private var syndicatePanel = Option.empty[SyndicatePanel]
   private var creditPanel = Option.empty[CreditSetupPanel]
   private var reviewPanel = Option.empty[MemoReviewPanel]
+  private var importPanel = Option.empty[ImportReviewPanel]
   private val busy = Var(false)
   private val message = Var("")
   private val saved = Var(false)
@@ -63,7 +64,7 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
     }
   }
 
-  def processing: Boolean = busy() || reviewPanel.exists(_.processing) || creditPanel.exists(_.processing) || syndicatePanel.exists(_.processing)
+  def processing: Boolean = busy() || reviewPanel.exists(_.processing) || creditPanel.exists(_.processing) || syndicatePanel.exists(_.processing) || importPanel.exists(_.processing)
   def canLeave: Boolean = !processing && reviewPanel.forall(_.canLeave) && syndicatePanel.forall(_.canLeave) && (!(dirty || creditPanel.exists(_.unsaved)) || dom.window.confirm("Discard your unsaved changes?"))
   def leave(after: () => Unit): Unit = creditPanel match {
     case Some(panel) if !busy() => panel.flush(() => { dirty = false; message @= ""; after() })
@@ -130,6 +131,7 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
       button
     }.toVector
     reviewPanel = None
+    importPanel = None
     creditPanel = None
     syndicatePanel = None
     content.children @= (if (Set(DealStage.Importing, DealStage.ImportFailed).contains(deal.stage)) importProgress() else tab match {
@@ -174,6 +176,9 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
   }
 
   private def financials(): Vector[Component] = {
+    val extraction = new ImportReviewPanel(width, deal, () => busy(), () => dirty = true,
+      (route, request) => save(route, request), error => message @= error)
+    importPanel = Some(extraction)
     val borrower = field("Borrower legal name", deal.title)
     val identityReason = field("Reason for borrower name correction")
     val identity = WorkspaceStyle.card(width, WorkspaceStyle.text("Borrower details", 20.0, bold = true), borrower, identityReason,
@@ -213,7 +218,7 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
       statements), detail,
       WorkspaceStyle.button("Continue to credit review", () => leave(() => { tab = "Judgments"; render() }), primary = true),
       WorkspaceStyle.card(width, (Vector(WorkspaceStyle.text("Source documents", 18.0, bold = true)) ++ sources)*),
-      new MissingFinancialPanel(width, deal, () => busy(), r => save("financial-values", r), error => message @= error), identity) ++ issues
+      extraction, new MissingFinancialPanel(width, deal, () => busy(), r => save("financial-values", r), error => message @= error), identity) ++ issues
   }
 
   private def judgments(): Vector[Component] = deal.record match {

@@ -5,7 +5,7 @@ import fabric.rw.*
 import logicov.analysis.CreditAnalysis
 import logicov.deal.{DealCorrections, DealRecord}
 import logicov.grid.{GridValidation, GridValue}
-import logicov.ingest.{ImportIssueKind, StatementImporter}
+import logicov.ingest.{ExtractionAssistance, ImportIssueKind, ImportReview, StatementImporter}
 import logicov.model.SessionView
 import logicov.memo.NarrativeText
 import logicov.source.{Source, Sourced}
@@ -41,7 +41,8 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
         (value.grid, Some(value), GridValidation.check(value.grid), List(original -> bytes))
     }
     val deal = WorkspaceDeal(identifier(), request.title.trim, DealStage.Review, 1, grid, record, issues,
-      (files ++ retained).map(_._1), List(WorkspaceEvent(now, session.email, "Created", "Source retained; awaiting analyst review", 1)))
+      (files ++ retained).map(_._1), List(WorkspaceEvent(now, session.email, "Created", "Source retained; awaiting analyst review", 1)),
+      importOptions = request.upload.map(_.options))
     store.create(session.tenantId, deal, (files ++ retained).map((meta, bytes) => meta.id -> bytes))
   }
 
@@ -55,6 +56,45 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
 
   private def revised(deal: WorkspaceDeal): WorkspaceDeal = deal.copy(stage = DealStage.Review, approval = None, lease = None, memo = None, failure = None, progress = GenerationProgress(), generatedNarratives = Map.empty, sectionReviews = Nil, submission = None,
     policyResults = PolicyEngine.evaluate(deal.policy, deal.record, deal.policyBasis))
+
+  def importPreview(session: SessionView, id: String, request: ImportReviewRequest): ImportReview = {
+    val before = store.get(session.tenantId, id)
+    require(before.revision == request.revision, "The file changed; reload before reviewing extraction")
+    editable(before)
+    require(before.record.isEmpty && before.publicIssuer.isEmpty, "Layout review applies to uploaded statements before credit setup")
+    val (document, bytes) = store.file(session.tenantId, id, request.documentId)
+    require(!document.name.startsWith("generated-"), "Choose an original financial statement")
+    StatementImporter.review(document.name, bytes, request.options.copy(entity = before.title))
+      .copy(assistanceAvailable = ExtractionAssistance.configured(sys.env))
+  }
+
+  def suggestImport(session: SessionView, id: String, request: ImportReviewRequest): WorkspaceDeal = {
+    require(ExtractionAssistance.configured(sys.env), "Assisted extraction is not enabled; use the manual mapping review")
+    val preview = importPreview(session, id, request)
+    val proposal = ExtractionAssistance.suggest(preview, request.documentId, now, sys.env)
+    store.change(session.tenantId, id, request.revision) { before =>
+      editable(before)
+      require(before.record.isEmpty, "Review extraction before credit setup")
+      before.copy(extractionProposal = Some(proposal), events = event(before, session, "Extraction mappings suggested",
+        JsonFormatter.Compact(proposal.json)))
+    }
+  }
+
+  def replaceImport(session: SessionView, id: String, request: ImportReviewRequest): WorkspaceDeal = {
+    reason(request.reason)
+    val preview = importPreview(session, id, request)
+    require(preview.result.grid.values.nonEmpty, "The reviewed layout must extract at least one financial value")
+    store.change(session.tenantId, id, request.revision) { before =>
+      editable(before)
+      require(before.record.isEmpty && before.publicIssuer.isEmpty, "Review extraction before credit setup")
+      val detail = JsonFormatter.Compact(Map("reason" -> request.reason.json, "documentId" -> request.documentId.json,
+        "previousGrid" -> before.grid.json, "previousOptions" -> before.importOptions.json, "options" -> preview.options.json,
+        "reviewedProposal" -> before.extractionProposal.filter(p => p.documentId == request.documentId && p.sourceHash == preview.result.sha256).json).json)
+      revised(before.copy(grid = preview.result.grid, issues = preview.result.issues, dispositions = Map.empty,
+        importOptions = Some(preview.options), profileDraft = Nil, extractionProposal = None,
+        events = event(before, session, "Statement layout reviewed", detail)))
+    }
+  }
 
   def saveProfileDraft(session: SessionView, id: String, request: ProfileDraftRequest): WorkspaceDeal = {
     require(request.entries.map(_.field).distinct.size == request.entries.size, "Duplicate profile fields")

@@ -6,5 +6,5 @@ case class StressRow(scenario: StressScenario,
                      leverage: Option[BigDecimal],
                      covenantHeadroom: Option[BigDecimal],
                      interestCoverage: Option[BigDecimal],
-                     dividendCover: BigDecimal,
+                     dividendCover: Option[BigDecimal],
                      cashAfterCapexAndDividends: BigDecimal)

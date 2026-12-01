@@ -28,10 +28,10 @@ case class StressGrid(ebitda: BigDecimal,
       leverage = leverage,
       covenantHeadroom = leverageCovenant match {
         case Some(threshold) => leverage.map(threshold - _)
-        case None => capitalizationCovenant.map(_.headroom(scenario.addedDebt, scenario.equityChange))
+        case None => capitalizationCovenant.flatMap(c => c.actualOption(scenario.addedDebt, scenario.equityChange).map(c.threshold - _))
       },
-      interestCoverage = Option.when(shocked > 0)(shocked / interest),
-      dividendCover = cashFlow / dividends,
+      interestCoverage = Option.when(shocked > 0 && interest > 0)(shocked / interest),
+      dividendCover = Option.when(dividends > 0)(cashFlow / dividends),
       cashAfterCapexAndDividends = cashFlow - capex - dividends
     )
   }

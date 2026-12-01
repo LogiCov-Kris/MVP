@@ -13,6 +13,7 @@ object WorkspaceNarratives {
     require(!records || enabled, "Full-record drafting also requires narrative generation to be enabled")
     require(!enabled || env.get("LOGICOV_PROVIDER_APPROVED").contains("true"), "Approve the client-owned provider for this environment")
     require(!records || env.get("LOGICOV_RETENTION_APPROVED").contains("true"), "Confirmed provider retention approval is required for full-record drafting")
+    require(!records || env.get("LOGICOV_RECORD_DATA_APPROVED").contains("true"), "Explicit permission to send deal-record data is required for full-record drafting")
     if (!enabled) NarrativeMode.Disabled else if (records) NarrativeMode.ApprovedRecord else NarrativeMode.PublicOnly
   }
 

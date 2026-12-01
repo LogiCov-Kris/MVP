@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
 const { chromium } = require('playwright');
 
 (async () => {
@@ -24,6 +25,30 @@ const { chromium } = require('playwright');
     const created = await (await createdResponse).json();
     await page.getByRole('columnheader',{name:'FY2023',exact:true}).first().waitFor();
     await page.getByRole('button',{name:/Revenue, FY2023:/}).waitFor();
+    await page.getByRole('button', {name:'Review statement layout',exact:true}).click();
+    await page.getByRole('button', {name:'Preview extraction',exact:true}).click();
+    await page.getByText(/Preview: 30 cited values/).waitFor();
+    await fs.mkdir('target/reference-acceptance',{recursive:true});
+    await page.getByRole('button',{name:'Apply reviewed extraction',exact:true}).scrollIntoViewIfNeeded();
+    await page.screenshot({path:'target/reference-acceptance/statement-mapping-desktop.png'});
+    await page.setViewportSize({width:390,height:844});
+    await page.screenshot({path:'target/reference-acceptance/statement-mapping-mobile.png'});
+    const mappingBox=await page.getByLabel('Map row: Revenue',{exact:true}).boundingBox();
+    assert(mappingBox&&mappingBox.x>=0&&mappingBox.x+mappingBox.width<=390,'Mapping control exceeds mobile viewport');
+    await page.setViewportSize({width:1440,height:1000});
+    await page.getByLabel('Map row: Revenue',{exact:true}).selectOption({label:'Revenue'});
+    assert.equal(await page.getByRole('button',{name:'Apply reviewed extraction',exact:true}).getAttribute('aria-disabled'),'true');
+    await page.getByRole('button', {name:'Preview extraction',exact:true}).click();
+    await page.getByRole('textbox',{name:'Reason for reviewed extraction',exact:true}).fill('Confirmed source layout and revenue mapping');
+    const extractionSaved=page.waitForResponse(r=>r.url().endsWith('/import-replace')&&r.request().method()==='POST');
+    page.once('dialog',dialog=>dialog.accept());
+    await page.getByRole('button',{name:'Apply reviewed extraction',exact:true}).click();
+    const extractionResponse=await extractionSaved;
+    assert.equal(extractionResponse.status(),200,await extractionResponse.text());
+    const extracted=await extractionResponse.json();
+    assert.equal(extracted.documents[0].sha256,created.documents[0].sha256);
+    assert.equal(extracted.importOptions.mappings.Revenue,'Revenue');
+    await page.getByText(new RegExp('Revision '+extracted.revision+' ·')).first().waitFor();
     assert.equal(await page.getByRole('button', {name:'Policy',exact:true}).count(),0);
     await page.getByRole('button', { name: 'Judgments', exact: true }).click();
     const source = page.waitForEvent('filechooser');
@@ -116,4 +141,4 @@ const { chromium } = require('playwright');
     assert.deepEqual(errors, []);
     console.log('Private profile UI passed: multi-year statement, supporting source, sourced credit terms, deterministic ratios, approval and committee PDF');
   } finally { await browser.close(); }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+})().catch(error => { console.error(error.message.replaceAll(process.env.LOGICOV_TEST_PASSWORD||'__unset__','[redacted]')); process.exitCode = 1; });

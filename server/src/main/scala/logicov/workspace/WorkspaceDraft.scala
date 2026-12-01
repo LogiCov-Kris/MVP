@@ -63,7 +63,7 @@ object WorkspaceDraft {
     val base = context(deal)
     val values = base.values
     val selected = narrativeTemplate.sections
-    val generated = deal.generatedNarratives ++ drafts
+    val generated = RecordNarratives.build(deal, narrativeTemplate) ++ deal.generatedNarratives ++ drafts
     def structured(title: String): Boolean = title != "Recommendation" && !deal.narratives.contains(title) &&
       blockSections.exists((key, section) => section == title && generated.contains(key))
     val texts = selected.zipWithIndex.map { (section, i) =>

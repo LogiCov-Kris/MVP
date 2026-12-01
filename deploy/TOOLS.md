@@ -10,6 +10,8 @@ Build once after changing the tools:
 
 GitHub Actions runs the maintenance regression suite, stages the tools, installs the pinned dependency bundle, and then builds and verifies the application. It also rebuilds all three reference records from newly trimmed fixtures and independently checks their financial values against retained raw sources.
 
+The release workflow additionally loads KMI, WLK and OXY into an isolated acceptance workspace and exercises reference judgment editing, narrative ordering, approval and PDF generation. The `reference-acceptance` CI artifact retains the three PDFs, review documents and result manifest for rendered inspection. These automated approvals are test evidence, not client acceptance or lending decisions. The private-profile browser check also previews and applies a retained statement mapping while checking that the original source hash is unchanged.
+
 | Command after `./deploy/tools.sh` | Purpose |
 | --- | --- |
 | `prepare-dependencies [repository]` | Export reachable local binary dependencies to `target/build-dependencies`. Set `LOGICOV_IVY_LOCAL` to override `~/.ivy2/local`. Source, documentation and test artifacts are excluded. |

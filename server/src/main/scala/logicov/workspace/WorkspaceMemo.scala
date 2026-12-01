@@ -29,8 +29,8 @@ object WorkspaceMemo {
       val (body, audit) = deal.record match {
         case Some(record) =>
           val drafts = WorkspaceNarratives.generate(deal, directory.resolve("narrative-cache"), progress)
-          generatedEvidence = deal.generatedNarratives ++ drafts
           val draft = WorkspaceDraft.prepare(deal, drafts)
+          generatedEvidence = draft.context.narratives
           generatedTexts = draft.texts
           val context = draft.context
           val appendix = draft.review.appendix

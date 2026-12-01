@@ -68,7 +68,7 @@ class KinderMorganSpec extends AnyFlatSpec with Matchers {
     round(severe.leverage.get) should be(BigDecimal("4.19"))
     severe.covenantHeadroom.map(round(_)) should be(Some(BigDecimal("1.31")))
     round(severe.interestCoverage.get, 1) should be(BigDecimal("4.2"))
-    round(severe.dividendCover) should be(BigDecimal("1.75"))
+    severe.dividendCover.map(v => round(v)) should be(Some(BigDecimal("1.75")))
     round(severe.cashAfterCapexAndDividends, 0) should be(BigDecimal(-1063))
 
     val combined = stress.run(StressScenario("Combined", ebitdaChange = -0.15, addedDebt = 5000))
@@ -78,7 +78,7 @@ class KinderMorganSpec extends AnyFlatSpec with Matchers {
     val reverse = stress.run(StressScenario("Reverse", reverseToCovenant = true))
     round(reverse.ebitda, 0) should be(BigDecimal(5828))
     round(reverse.interestCoverage.get, 1) should be(BigDecimal("3.2"))
-    round(reverse.dividendCover) should be(BigDecimal("1.05"))
+    reverse.dividendCover.map(v => round(v)) should be(Some(BigDecimal("1.05")))
     round(reverse.cashAfterCapexAndDividends, 0) should be(BigDecimal(-2885))
   }
 

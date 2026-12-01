@@ -133,3 +133,31 @@ run "record_drafting_requires_retention_approval" {
   }
   expect_failures = [google_cloud_run_v2_service.app]
 }
+
+run "retention_does_not_authorize_private_data" {
+  command = plan
+  variables {
+    image                     = "us-central1-docker.pkg.dev/logicov-test-project/logicov-dev/server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    narratives_enabled        = true
+    record_narratives_enabled = true
+    retention_approved        = true
+    narrative_model           = "anthropic/configured-model"
+    provider_key_version      = "1"
+    edgar_user_agent          = "Example Operator contact@example.test"
+  }
+  expect_failures = [google_cloud_run_v2_service.app]
+}
+
+run "extraction_requires_document_permission" {
+  command = plan
+  variables {
+    image                = "us-central1-docker.pkg.dev/logicov-test-project/logicov-dev/server@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    narratives_enabled   = true
+    extraction_enabled   = true
+    retention_approved   = true
+    narrative_model      = "anthropic/configured-model"
+    provider_key_version = "1"
+    edgar_user_agent     = "Example Operator contact@example.test"
+  }
+  expect_failures = [google_cloud_run_v2_service.app]
+}

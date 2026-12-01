@@ -32,7 +32,9 @@ class WorkspaceNarrativesSpec extends AnyFlatSpec with Matchers {
     val full = enabled.updated("LOGICOV_RECORD_NARRATIVES_ENABLED", "true")
     intercept[IllegalArgumentException](WorkspaceNarratives.configured(full))
     intercept[IllegalArgumentException](WorkspaceNarratives.configured(full.updated("LOGICOV_RETENTION_APPROVED", "true") - "LOGICOV_NARRATIVES_ENABLED"))
-    WorkspaceNarratives.configured(full.updated("LOGICOV_RETENTION_APPROVED", "true")) should be(NarrativeMode.ApprovedRecord)
+    val retained = full.updated("LOGICOV_RETENTION_APPROVED", "true")
+    intercept[IllegalArgumentException](WorkspaceNarratives.configured(retained))
+    WorkspaceNarratives.configured(retained.updated("LOGICOV_RECORD_DATA_APPROVED", "true")) should be(NarrativeMode.ApprovedRecord)
   }
   it should "preserve financial block placement and every section evidence link after serialization" in {
     val generated = WorkspaceDraft.blockSections.filter(_._2 != "Recommendation").map { (key, _) =>

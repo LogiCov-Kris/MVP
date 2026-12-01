@@ -93,9 +93,15 @@ jobs:
           printf '%s\n' 'Local-smoke-password-123!' | target/runtime/bin/logicov-server -main logicov.auth.ProvisionApp 'Isolation tenant' 'isolation@example.test'
           printf '%s\n' 'Local-smoke-password-123!' | target/runtime/bin/logicov-server -main logicov.auth.ProvisionApp 'Email test tenant' 'email-smoke@example.test'
           printf '%s\n' 'Local-smoke-password-123!' | target/runtime/bin/logicov-server -main logicov.auth.ProvisionApp 'Administration test tenant' 'admin-smoke@example.test'
+          printf '%s\n' 'Local-smoke-password-123!' | target/runtime/bin/logicov-server -main logicov.auth.ProvisionApp 'Reference acceptance tenant' 'reference-smoke@example.test'
           target/runtime/bin/logicov-server -main logicov.auth.AccountAdminApp 'admin-smoke@example.test' platform
       - name: Create ephemeral test encryption key
         run: echo "LOGICOV_MASTER_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+      - name: Retain reference source packages for acceptance
+        run: |
+          for ticker in kmi wlk oxy; do
+            target/runtime/bin/logicov-server -main logicov.workspace.WorkspaceLoadApp reference-smoke@example.test "server/src/test/resources/packs/$ticker"
+          done
       - name: Verify container login
         env:
           LOGICOV_OTHER_EMAIL: isolation@example.test
@@ -114,7 +120,16 @@ jobs:
           node deploy/browser-smoke.cjs
           node deploy/workspace-smoke.cjs
           node deploy/profile-ui-smoke.cjs
+          LOGICOV_TEST_EMAIL=reference-smoke@example.test node deploy/reference-ui-smoke.cjs
+          LOGICOV_TEST_EMAIL=reference-smoke@example.test node deploy/reference-acceptance.cjs
           docker stop logicov-smoke
+      - name: Retain reference acceptance artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reference-acceptance
+          path: target/reference-acceptance
+          if-no-files-found: ignore
       - name: Verify email sign-in and password reset
         env:
           LOGICOV_TEST_PASSWORD: Local-smoke-password-123!

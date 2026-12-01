@@ -1,6 +1,6 @@
 # Saved workspace operations
 
-The workspace persists original statements, cited grids, complete credit records, review decisions and generated artifacts in PostgreSQL. Every payload is encrypted with a separate tenant key. Tenant keys are wrapped with an application master key. Each workspace transaction switches to a non-bypass role and sets a transaction-local tenant identifier; forced row-level security applies to all three workspace tables.
+The workspace persists original statements, cited grids, complete credit records, review decisions and generated artifacts in PostgreSQL. Every payload is encrypted with a separate tenant key. Tenant keys are wrapped with an application master key. Each workspace transaction switches to a non-bypass role and sets a transaction-local tenant identifier. Forced row-level security covers workspace storage, policy and syndicate membership; migrations verify the current schema and policies.
 
 ## Local startup
 
@@ -36,11 +36,17 @@ Users can import PDF/CSV/XLS/XLSX statements through the browser, save the origi
 
 ## Policy and narratives
 
-No institution policy is invented. Configure versioned rules with a source reference. Missing financial inputs are reported as unavailable. Breaches, unavailable rules and an unconfigured policy require an explicit approval explanation. Edits revoke the previous approval. A changed calculated risk rating with an existing override requires review of the override before approval. The analyst records the credit recommendation separately; approving inputs does not automatically recommend lending.
+No institution policy is invented. The Golden Source calculation baseline applies until a workspace administrator configures an institutional overlay. This is not a claim that every prose provision of a future institution's policy has been evaluated. Configure versioned numerical rules with a source reference. Missing inputs are reported as unavailable; breaches and unavailable configured rules require an explicit explanation. Edits revoke previous approval. A changed calculated risk rating with an existing override requires review before approval. The analyst records the credit recommendation separately; approving inputs does not recommend lending.
 
 Analysts can write section narratives directly. Without generated narratives, the memo uses deterministic summaries and the analyst's saved prose. Production requires a verified client-owned Anthropic organization and zero-retention arrangement. With explicit client approval, development may enable public-source-only testing while retention confirmation is pending. Uploaded financials and analyst notes are excluded by the public narrative boundary. To enable approved generated narrative drafts, configure `ANTHROPIC_API_KEY`, `LOGICOV_NARRATIVE_MODEL`, `LOGICOV_PROVIDER_APPROVED=true` and `LOGICOV_NARRATIVES_ENABLED=true`. Do not enable these flags with a personal provider account for private-company documents. Terraform creates the provider-key secret container without a value. Add the client credential through Secret Manager, then set `provider_key_version` to its numeric version, `narrative_model` to the configured model identifier, and `narratives_enabled=true`; the key is not supplied through Terraform variables. Figures are checked against the record and retained source context; analyst review remains necessary.
 
 Generated PDFs link to authenticated audit documents. The downloadable ZIP also includes portable PDF/HTML, audit history, retained sources, the approved snapshot and SHA-256 hashes. Source documents remain unchanged by grid corrections. Older memo artifacts remain available after later edits.
+
+## Assisted statement mappings
+
+Manual retained-source mapping review is always available for supported uploaded layouts before credit setup. Optional provider suggestions require `LOGICOV_EXTRACTION_ENABLED=true`, `LOGICOV_PROVIDER_APPROVED=true`, `LOGICOV_RETENTION_APPROVED=true` and `LOGICOV_CONFIDENTIAL_EXTRACTION_APPROVED=true`, plus the client provider key and model settings. Terraform uses `extraction_enabled` and `confidential_extraction_approved`, both false by default, alongside the existing narrative provider configuration. Do not enable document-data access based solely on permission to test public SEC data.
+
+Only unmapped row labels are submitted, capped at 200 labels and 20,000 characters. Source identity, prompt hash and returned mappings are retained. Every label is verified against the source, amounts remain deterministic and the analyst must preview and apply mappings explicitly. Suggestions never change the grid by themselves. A revised grid invalidates previous review and retains the old grid in audit history. This is a label-resolution fallback, not OCR or arbitrary page-layout extraction.
 
 ## Backup and recovery
 
@@ -71,9 +77,10 @@ Production preparation and rollback are in [PRODUCTION.md](PRODUCTION.md).
 Public-only drafting remains the default when narrative generation is enabled. It retrieves
 SEC evidence independently and does not send the approved workspace record to the provider.
 Full-record drafting additionally requires `LOGICOV_RECORD_NARRATIVES_ENABLED=true` and
-`LOGICOV_RETENTION_APPROVED=true`. In Terraform these are `record_narratives_enabled` and
-`retention_approved`, both false by default. Set them only after confirming the client account's
-contractual zero-retention approval. Startup rejects incomplete approval settings.
+`LOGICOV_RETENTION_APPROVED=true` and `LOGICOV_RECORD_DATA_APPROVED=true`. In Terraform these are
+`record_narratives_enabled`, `retention_approved` and `record_data_approved`, all false by default.
+Retention terms do not by themselves authorize sending confidential records. Confirm both the
+client account's zero-retention terms and explicit permission for deal-record data. Startup rejects incomplete settings.
 
 Full-record mode drafts the analytical blocks in the existing memo template, including the
 separate financial narratives before their tables. Numerical checks and wording checks run

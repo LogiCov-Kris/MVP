@@ -70,4 +70,4 @@ const { chromium } = require('playwright');
     assert.deepEqual(errors, []);
     console.log('Reference UI passed: judgments, sensitivity, recommendation, risk ordering, saved audit and mobile controls');
   } finally { await browser.close(); }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+})().catch(error => { console.error(error.message.replaceAll(process.env.LOGICOV_TEST_PASSWORD||'__unset__','[redacted]')); process.exitCode = 1; });

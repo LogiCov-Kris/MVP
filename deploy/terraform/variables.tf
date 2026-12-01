@@ -65,6 +65,21 @@ variable "retention_approved" {
   default     = false
   description = "Confirmed contractual zero-retention approval for sending deal records to the provider."
 }
+variable "record_data_approved" {
+  type        = bool
+  default     = false
+  description = "Explicit permission to send deal-record data to the provider, separate from retention terms."
+}
+variable "extraction_enabled" {
+  type        = bool
+  default     = false
+  description = "Enable human-reviewed label mapping suggestions for unfamiliar statement layouts."
+}
+variable "confidential_extraction_approved" {
+  type        = bool
+  default     = false
+  description = "Explicit permission to send otherwise-unmapped document row labels to the provider."
+}
 variable "narrative_model" {
   type        = string
   default     = ""

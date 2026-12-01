@@ -33,6 +33,27 @@ class WorkspaceSpec extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
     "financials.csv", Base64.getEncoder.encodeToString("Revenue,120\nCash,10\n".getBytes("UTF-8")),
     ImportOptions("Private borrower", AmountUnit.Millions, List(ImportColumn(2, "FY2025", LocalDate.of(2025, 1, 1), LocalDate.of(2025, 12, 31))))))))
 
+  "Statement layout review" should "preserve originals, audit replacements and reject cross-tenant or stale changes" in {
+    assume(enabled)
+    val user = session()
+    val original = create(user)
+    val document = original.documents.head
+    val options = original.importOptions.getOrElse(fail("Original import settings must be retained"))
+    val request = ImportReviewRequest(original.revision, document.id, options.copy(unit = AmountUnit.Thousands), "Confirmed source units")
+    val preview = workflow.importPreview(user, original.id, request)
+    preview.result.grid.values.find(_.item == LineItem.Revenue).map(_.value) should be(Some(BigDecimal("0.12")))
+    store.get(user.tenantId, original.id).grid should be(original.grid)
+    intercept[NoSuchElementException](workflow.importPreview(session(), original.id, request))
+    intercept[IllegalArgumentException](workflow.replaceImport(user, original.id, request.copy(reason = "")))
+    val updated = workflow.replaceImport(user, original.id, request)
+    updated.revision should be(original.revision + 1)
+    updated.grid should be(preview.result.grid)
+    updated.approval should be(None)
+    updated.events.last.detail should include("previousGrid")
+    store.file(user.tenantId, original.id, document.id)._1.sha256 should be(document.sha256)
+    intercept[IllegalArgumentException](workflow.replaceImport(user, original.id, request))
+  }
+
   "Syndicated deals" should "isolate bank files, require invitations, enforce Lead authority and lock roles after closing" in {
     assume(enabled)
     val syndicates = new SyndicateStore(database, store)

@@ -47,6 +47,7 @@ object MemoRenderer {
       .map((key, value) => s"<h2>${escape(key)}</h2><pre>${escape(value)}</pre>").mkString
     val narratives = context.narratives.toList.sortBy(_._1).map((key, n) =>
       s"""<section id="narrative-$key"><h2>Narrative $key</h2><p>Draft narrative from the deal record and retained source documents. Numeric matching is not factual or analyst approval.</p>""" +
+        (if (!n.calculated) "" else "<p>Calculated commentary from the cited financial record and recorded judgments. No external model request. The calculation and source tables below document the underlying evidence.</p>") +
         (if (n.fromTranscript.isEmpty) "" else s"""<p class="note">Figures found only in the discovery transcript (confirm against filings): ${escape(n.fromTranscript.mkString(", "))}</p>""") +
         (if (n.basis != NarrativeBasis.ApprovedRecord) "" else s"<p>Draft from approved record. Configured model: ${escape(n.providerModel)}. Prompt SHA-256: ${escape(n.promptHash)}</p>") +
         (if (n.publicEvidence.isEmpty) "" else s"<p>Public-only draft, independently retrieved SEC evidence. Configured model: ${escape(n.providerModel)}. Prompt SHA-256: ${escape(n.promptHash)}</p><pre>${escape(n.publicEvidence)}</pre>") +

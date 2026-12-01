@@ -2,7 +2,7 @@ package logicov.ui
 
 import fabric.io.{JsonFormatter, JsonParser}
 import fabric.rw.*
-import logicov.ingest.{ImportRequest, ImportResult}
+import logicov.ingest.{ImportRequest, ImportResult, ImportReview}
 import logicov.workspace.*
 import logicov.publiccompany.{IssuerLookup, PublicIntakeRequest, PublicIssuer}
 import logicov.model.{ApiError, EmptyRequest, LoginRequest, SessionView, WorkspaceUser, UserRequest, ManagedWorkspace, WorkspaceRequest, AuthOptions, EmailSignInRequest, EmailSignInConfirmation, PasswordResetConfirmation}
@@ -11,6 +11,7 @@ import org.scalajs.dom.XMLHttpRequest
 import scala.util.Try
 
 object ApiClient {
+  def importPreview(id: String, value: ImportReviewRequest)(done: Either[String, ImportReview] => Unit): Unit = post(s"/api/deals/$id/import-preview", value)(done)
   def syndicate(id: String)(done: Either[String, Option[SyndicateView]] => Unit): Unit = get(s"/api/deals/$id/syndicate")(done)
   def syndicateInvitations(done: Either[String, List[SyndicateView]] => Unit): Unit = get("/api/deals/syndicate-invitations")(done)
   def syndicateAction(id: String, action: String, value: SyndicateRequest)(done: Either[String, SyndicateView] => Unit): Unit = post(s"/api/deals/$id/syndicate-$action", value)(done)

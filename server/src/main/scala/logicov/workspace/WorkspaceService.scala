@@ -3,6 +3,7 @@ package logicov.workspace
 import logicov.App
 import logicov.ai.LogiCovSigil
 import logicov.db.DB
+import logicov.ingest.ExtractionAssistance
 
 object WorkspaceService {
   lazy val database = new WorkspaceDatabase(DB.connections)
@@ -13,7 +14,8 @@ object WorkspaceService {
   def initialize(): Unit = {
     if (!App.config.production) database.initialize()
     database.verify()
-    if (WorkspaceNarratives.configured(sys.env) != NarrativeMode.Disabled) {
+    val extraction = ExtractionAssistance.configured(sys.env)
+    if (WorkspaceNarratives.configured(sys.env) != NarrativeMode.Disabled || extraction) {
       LogiCovSigil.instance.sync()
     }
     workflow
