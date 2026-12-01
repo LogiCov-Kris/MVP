@@ -51,7 +51,8 @@ class RecordNarrativesSpec extends AnyFlatSpec with Matchers {
       recommendation = CreditRecommendation.Decline, recommendationBasis = "Repayment concerns")
     val draft = WorkspaceDraft.prepare(saved)
     draft.texts("Executive Summary") should not include "pending analyst recommendation"
-    draft.texts("Recommendation") should include("Recommended to decline")
-    draft.texts("Recommendation") should include("Repayment concerns")
+    val recommendation = draft.review.sections.find(_.title == "Recommendation").getOrElse(fail("Recommendation section missing"))
+    recommendation.html should include("Recommended to decline")
+    recommendation.html should include("Repayment concerns")
   }
 }

@@ -36,6 +36,7 @@ const { chromium } = require('playwright');
     const mappingBox=await page.getByLabel('Map row: Revenue',{exact:true}).boundingBox();
     assert(mappingBox&&mappingBox.x>=0&&mappingBox.x+mappingBox.width<=390,'Mapping control exceeds mobile viewport');
     await page.setViewportSize({width:1440,height:1000});
+    await page.getByLabel('Map row: Revenue',{exact:true}).selectOption({label:'Cash'});
     await page.getByLabel('Map row: Revenue',{exact:true}).selectOption({label:'Revenue'});
     assert.equal(await page.getByRole('button',{name:'Apply reviewed extraction',exact:true}).getAttribute('aria-disabled'),'true');
     await page.getByRole('button', {name:'Preview extraction',exact:true}).click();
