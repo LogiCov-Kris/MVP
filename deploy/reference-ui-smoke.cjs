@@ -36,7 +36,7 @@ const { chromium } = require('playwright');
     await page.getByRole('textbox', { name: 'Search borrowers', exact: true }).fill(title);
     await page.getByRole('button', { name: 'Open deal', exact: true }).click();
     console.log('Open judgments');
-    await page.getByRole('button', { name: 'Judgments', exact: true }).click();
+    await page.getByRole('button', { name: 'Underwriting', exact: true }).click();
     await page.getByRole('textbox', { name: 'Ownership support rationale', exact: true }).fill('Reviewed ownership support against retained sources');
     await page.getByRole('textbox', { name: 'Reason for judgment changes', exact: true }).fill('Confirmed the source basis');
     await saveAction('Save judgments', 'judgments');
@@ -61,7 +61,7 @@ const { chromium } = require('playwright');
     assert(updated.record.inputs.stressScenarios.some(s => s.ebitdaChange === -0.25));
     assert.equal(updated.approval, null);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByLabel('Review section', { exact: true }).selectOption({ label: 'Judgments' });
+    await page.getByLabel('Review section', { exact: true }).selectOption({ label: 'Underwriting' });
     for (const field of await page.locator('input, select').all()) {
       const box = await field.boundingBox();
       assert(box && box.x >= 0 && box.x + box.width <= 390, 'Saved-deal control outside mobile viewport');

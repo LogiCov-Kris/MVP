@@ -51,20 +51,20 @@ const { chromium } = require('playwright');
     assert.equal(extracted.importOptions.mappings.Revenue,'Revenue');
     await page.getByText(new RegExp('Revision '+extracted.revision+' ·')).first().waitFor();
     assert.equal(await page.getByRole('button', {name:'Policy',exact:true}).count(),0);
-    await page.getByRole('button', { name: 'Judgments', exact: true }).click();
+    await page.getByRole('button', { name: 'Underwriting', exact: true }).click();
     const source = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Attach supporting document', exact: true }).click();
     await (await source).setFiles({ name: 'facility-terms.txt', mimeType: 'text/plain', buffer: Buffer.from(
       'Synthetic review source: senior revolver, $20 million commitment, $10 million availability; maximum net leverage 4.0x. EBITDA: 2023 $20 million, 2024 $25 million, 2025 $30 million. Independent ownership; largest customer share 40%; no commodity-price-linked earnings.') });
     await page.getByLabel('Credit profile source', { exact: true }).selectOption({ label: 'facility-terms.txt' });
     const fields = {
-      'Source pages or section': 'Facility terms and earnings summary', 'Borrower reference': 'PRIVATE', 'Latest fiscal year': '2025',
+      'Source location (optional)': 'Facility terms and earnings summary', 'Borrower reference': 'PRIVATE', 'Latest fiscal year': '2025',
       'Three annual EBITDA amounts, oldest first (USD millions)': '20,25,30', 'Facility type': 'Senior revolver',
       'Maturity date or stated target': 'October 26, 2029', 'Administrative agent or direct lender': 'Example lender',
       'Facility commitment (USD millions)': '20', 'Undrawn availability (USD millions)': '10',
       'Covenant threshold (multiple or fraction)': '4', 'Largest concentration (%)': '40',
       'What the largest concentration measures': 'Largest customer revenue share', 'Commodity-price-linked share (%)': '0',
-      'Ownership support rationale': 'Independent ownership', 'Review notes and assumptions': 'Analyst verified the synthetic supporting terms',
+      'Ownership support rationale': 'Independent ownership', 'Additional underwriting notes (optional)': 'Analyst verified the synthetic supporting terms',
     };
     for (const [name, value] of Object.entries(fields)) await page.getByRole('textbox', { name, exact: true }).fill(value);
     await page.getByLabel('Covenant type',{exact:true}).selectOption({label:'Maximum net leverage'});
@@ -74,39 +74,40 @@ const { chromium } = require('playwright');
     await page.getByRole('textbox',{name:'Borrower reference',exact:true}).waitFor();
     assert.equal(await page.getByRole('textbox',{name:'Facility commitment (USD millions)',exact:true}).inputValue(),'20');
     await page.setViewportSize({width:390,height:844});
-    await page.getByLabel('Review section',{exact:true}).selectOption({label:'Judgments'});
-    assert.equal(await page.getByRole('button',{name:'Judgments',exact:true}).isVisible(),false);
+    await page.getByLabel('Review section',{exact:true}).selectOption({label:'Underwriting'});
+    assert.equal(await page.getByRole('button',{name:'Underwriting',exact:true}).isVisible(),false);
     await page.getByLabel('Review section',{exact:true}).selectOption({label:'Financials'});
     const financialAmount=page.getByRole('button',{name:/Revenue, FY2025: 200/});
     await financialAmount.scrollIntoViewIfNeeded();
     const amountBox=await financialAmount.boundingBox();assert(amountBox&&amountBox.x>=0&&amountBox.x+amountBox.width<=390);
-    await page.getByLabel('Review section',{exact:true}).selectOption({label:'Judgments'});
+    await page.getByLabel('Review section',{exact:true}).selectOption({label:'Underwriting'});
     await page.setViewportSize({width:1440,height:1000});
-    await page.getByRole('button',{name:'Judgments',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Underwriting',exact:true}).waitFor();
     await page.getByRole('textbox',{name:'Latest fiscal year',exact:true}).fill('invalid');
     await page.getByRole('button', { name: 'Build credit analysis', exact: true }).click();
     const error=page.getByText(/Latest fiscal year: enter a year such as 2025/);
     await error.waitFor();
     await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-invalid')==='true');
     await page.getByRole('textbox',{name:'Latest fiscal year',exact:true}).fill('2025');
-    await page.getByRole('textbox',{name:'Review notes and assumptions',exact:true}).fill('Autosaved review before leaving');
+    await page.getByRole('textbox',{name:'Additional underwriting notes (optional)',exact:true}).fill('Autosaved review before leaving');
     await page.getByRole('button',{name:'Memo',exact:true}).click();
-    await page.getByRole('button',{name:'Judgments',exact:true}).click();
-    assert.equal(await page.getByRole('textbox',{name:'Review notes and assumptions',exact:true}).inputValue(),'Autosaved review before leaving');
+    await page.getByRole('button',{name:'Underwriting',exact:true}).click();
+    assert.equal(await page.getByRole('textbox',{name:'Additional underwriting notes (optional)',exact:true}).inputValue(),'Autosaved review before leaving');
+    await page.getByLabel('Credit recommendation',{exact:true}).selectOption({label:'Recommended for approval'});
+    await page.getByRole('textbox',{name:'Recommendation rationale',exact:true}).fill('Supported by reviewed cash flow');
     await page.getByRole('button', { name: 'Build credit analysis', exact: true }).click();
-    await page.getByText('Credit analysis', { exact: true }).waitFor();
-    await page.getByText(/Net leverage: 1\.00x/).waitFor();
-    await page.getByRole('button', { name: 'Memo', exact: true }).click();
+    await page.getByRole('button', {name:'Edit Executive Summary',exact:true}).waitFor();
+    await page.getByRole('article',{name:'Continuous credit memo'}).getByText('Recommended for approval',{exact:true}).first().waitFor();
     await page.getByRole('button', {name:'Edit Executive Summary',exact:true}).click();
-    await page.getByRole('textbox', {name:'Executive Summary narrative',exact:true}).fill('Reviewed borrower: {{borrower}}. <script>must remain text</script>');
+    await page.getByRole('textbox', {name:'Executive Summary narrative',exact:true}).fill('Reviewed borrower: {{borrower}}.\n\nSecond paragraph. <script>must remain text</script>');
     await page.getByRole('textbox', {name:'Reason for narrative change',exact:true}).fill('Synthetic analyst review');
     const narrativeSaved=page.waitForResponse(r=>r.url().endsWith('/narratives')&&r.request().method()==='POST');
     await page.getByRole('button', {name:'Save narrative',exact:true}).click();
     const narrativeResponse=await narrativeSaved;assert.equal(narrativeResponse.status(),200,await narrativeResponse.text());
-    const narrativeDeal=await narrativeResponse.json();await page.getByText(new RegExp('Revision '+narrativeDeal.revision+' ·')).first().waitFor();
+    const narrativeDeal=await narrativeResponse.json();assert(narrativeDeal.narratives['Executive Summary'].includes('\n\n'));assert.equal(narrativeDeal.recommendation,'CreditRecommendation.Approve');await page.getByText(new RegExp('Revision '+narrativeDeal.revision+' ·')).first().waitFor();
     await page.locator('#memo-section-0').getByText(/Reviewed borrower:/).waitFor();
     assert.equal(await page.getByRole('button',{name:'Submit to Committee',exact:true}).count(),0);
-    await page.getByRole('textbox', { name: 'Approval explanation or policy exception', exact: true }).fill('Synthetic profile verification without institution policy');
+    await page.getByRole('textbox', { name: 'Input review explanation or policy exception (not a credit recommendation)', exact: true }).fill('Synthetic profile verification without institution policy');
     const approved=page.waitForResponse(r=>r.url().endsWith('/approve')&&r.request().method()==='POST');
     await page.getByRole('button', { name: 'Approve reviewed inputs', exact: true }).click();
     const approvalResponse=await approved;assert.equal(approvalResponse.status(),200,await approvalResponse.text());

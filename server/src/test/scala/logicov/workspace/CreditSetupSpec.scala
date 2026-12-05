@@ -1,7 +1,7 @@
 package logicov.workspace
 
 import logicov.analysis.{CovenantKind, CreditAnalysis, FacilityAction}
-import logicov.grid.LineItem
+import logicov.grid.{LineItem, Period}
 import logicov.ingest.{AmountUnit, ImportColumn, ImportOptions, StatementImporter}
 import logicov.memo.FinancialTables
 import logicov.rating.Support
@@ -50,5 +50,20 @@ class CreditSetupSpec extends AnyFlatSpec with Matchers {
     intercept[IllegalArgumentException](CreditSetup.build(deal, request.copy(documentId = "unknown")))
     intercept[IllegalArgumentException](CreditSetup.build(deal, request.copy(annualEbitda = List(20, 25, 0))))
     intercept[IllegalArgumentException](CreditSetup.build(deal, request.copy(covenantKind = CovenantKind.MaxDebtToCapitalization, covenantThreshold = 60)))
+  }
+
+  it should "retain interim financials and distinguish the bank hold from the total commitment" in {
+    val end = LocalDate.of(2026, 9, 30)
+    val flow = Period("YTD September 2026", Some(LocalDate.of(2026, 1, 1)), end)
+    val balance = Period("Sep 30, 2026", None, end)
+    val latest = deal.grid.values.filter(_.period.end.getYear == 2025).map(v => v.copy(period = if (v.period.start.nonEmpty) flow else balance))
+    val record = CreditSetup.build(deal.copy(grid = deal.grid.copy(values = deal.grid.values ++ latest)), request.copy(hold = Some(5)))
+    record.periods.interim should be(flow)
+    record.periods.latest should be(balance)
+    val analysis = CreditAnalysis.run(record)
+    analysis.rating.exposure should be(BigDecimal(5))
+    record.profile.commitment.value should be(BigDecimal(20))
+    FinancialTables.build(analysis)("income-statement").headers should contain(flow.label)
+    intercept[IllegalArgumentException](CreditSetup.build(deal, request.copy(hold = Some(21))))
   }
 }

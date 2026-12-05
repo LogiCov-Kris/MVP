@@ -2,6 +2,7 @@ package logicov.ui
 
 import everyui.component.Container
 import logicov.grid.{GoldenGrid, LineItem}
+import logicov.memo.Format
 import org.scalajs.dom
 import reactify.*
 
@@ -54,10 +55,25 @@ class FinancialStatementsPanel(width: () => Double, grid: GoldenGrid, inspect: I
         val body = element("tbody", "", table)
         items.foreach { item =>
           val row = element("tr", "", body)
-          val label = item.toString.replaceAll("([a-z])([A-Z])", "$1 $2")
+          val label = item match {
+            case LineItem.Cash => "Cash and cash equivalents"
+            case LineItem.PropertyPlantEquipment => "Property, plant and equipment, net"
+            case LineItem.LongTermDebtCarrying => "Long-term debt, carrying amount"
+            case LineItem.Depreciation => "Depreciation, depletion and amortization"
+            case LineItem.CashCapex => "Capital expenditures"
+            case LineItem.NetIncomeAttributable => "Net income attributable to the parent"
+            case LineItem.CommonIncome => "Net income available to common"
+            case _ => item.toString.replaceAll("([a-z])([A-Z])", "$1 $2").toLowerCase.capitalize
+          }
+          val total = Set(LineItem.Revenue, LineItem.OperatingIncome, LineItem.PretaxIncome,
+            LineItem.NetIncomeConsolidated, LineItem.NetIncomeAttributable, LineItem.CurrentAssets,
+            LineItem.TotalAssets, LineItem.CurrentLiabilities, LineItem.TotalLiabilities, LineItem.TotalEquity,
+            LineItem.OperatingCashFlow, LineItem.InvestingCashFlow, LineItem.FinancingCashFlow).contains(item)
+          if (total) row.style.cssText = s"font-weight:600;background:${if (Appearance.dark()) "#253148" else "#eef2f6"};"
           val name = element("th", label, row)
           name.setAttribute("scope", "row")
           name.style.cssText = "text-align:left;padding:10px 12px;white-space:nowrap;font-weight:normal;border-top:1px solid #8795a633;height:44px;"
+          if (total) name.style.fontWeight = "600"
           periods.foreach { period =>
             val cell = element("td", "", row)
             cell.style.cssText = "padding:4px 10px;text-align:right;border-top:1px solid #8795a633;white-space:nowrap;height:44px;"
@@ -65,7 +81,7 @@ class FinancialStatementsPanel(width: () => Double, grid: GoldenGrid, inspect: I
             if (index < 0) cell.textContent = "Not reported"
             else {
               val value = grid.values(index)
-              val button = element("button", value.value.bigDecimal.stripTrailingZeros.toPlainString, cell).asInstanceOf[dom.html.Button]
+              val button = element("button", Format.millions(value.value), cell).asInstanceOf[dom.html.Button]
               button.`type` = "button"
               button.style.cssText = "font:inherit;color:inherit;background:transparent;border:0;text-decoration:underline;text-underline-offset:4px;cursor:pointer;padding:8px;min-height:36px;"
               button.setAttribute("aria-label", s"$label, ${period.label}: ${value.value} USD millions. Inspect source or correct")

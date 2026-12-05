@@ -7,9 +7,9 @@ import logicov.deal.{DealCorrections, DealRecord}
 import logicov.grid.{GridValidation, GridValue}
 import logicov.ingest.{ExtractionAssistance, ImportIssueKind, ImportReview, StatementImporter}
 import logicov.model.SessionView
-import logicov.memo.NarrativeText
+import logicov.memo.{NarrativeBasis, NarrativeText}
 import logicov.source.{Source, Sourced}
-import logicov.publiccompany.PublicRiskPrefill
+import logicov.publiccompany.{PublicRecordEvidence, PublicRiskPrefill}
 
 import java.security.MessageDigest
 import java.time.Instant
@@ -54,7 +54,8 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
   private def event(deal: WorkspaceDeal, session: SessionView, action: String, detail: String): List[WorkspaceEvent] =
     deal.events :+ WorkspaceEvent(now, session.email, action, detail, deal.revision + 1)
 
-  private def revised(deal: WorkspaceDeal): WorkspaceDeal = deal.copy(stage = DealStage.Review, approval = None, lease = None, memo = None, failure = None, progress = GenerationProgress(), generatedNarratives = Map.empty, sectionReviews = Nil, submission = None,
+  private def revised(deal: WorkspaceDeal): WorkspaceDeal = deal.copy(stage = DealStage.Review, approval = None, lease = None, memo = None, failure = None, progress = GenerationProgress(),
+    generatedNarratives = deal.generatedNarratives.filter((_, text) => text.basis == NarrativeBasis.PublicEvidence), sectionReviews = Nil, submission = None,
     policyResults = PolicyEngine.evaluate(deal.policy, deal.record, deal.policyBasis))
 
   def importPreview(session: SessionView, id: String, request: ImportReviewRequest): ImportReview = {
@@ -198,12 +199,15 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
 
   def setup(session: SessionView, id: String, request: CreditSetupRequest): WorkspaceDeal = {
     reason(request.reason)
+    if (request.recommendation != CreditRecommendation.Pending) reason(request.recommendationBasis)
     val retained = store.get(session.tenantId, id)
     if (retained.revision != request.revision) throw new WorkspaceConflict("This deal changed. Reload it before saving.")
     val suggested = if (retained.publicIssuer.nonEmpty) PublicRiskPrefill.suggestions(store, session.tenantId, retained, request.year) else Nil
+    val initial = CreditSetup.build(retained, request)
+    val enriched = if (retained.publicIssuer.nonEmpty) PublicRecordEvidence.enrich(store, session.tenantId, retained, initial) else initial
     store.change(session.tenantId, id, request.revision) { before =>
       editable(before)
-      val built = CreditSetup.build(before, request)
+      val built = enriched
       def source(field: ProfileField, share: BigDecimal): Option[Source] = suggested.find(s => s.field == field && BigDecimal(s.value) / 100 == share)
         .map(s => Source.Derived(s.explanation + " " + s.sources.map(_.describe).mkString("; ")))
       val concentration = if (suggested.exists(s => s.field == ProfileField.ConcentrationBasis && s.value == request.concentrationBasis))
@@ -212,7 +216,21 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
       val record = built.copy(profile = built.profile.copy(
         largestShare = concentration.fold(built.profile.largestShare)(s => Sourced(request.largestShare, s)),
         priceLinkedShare = linked.fold(built.profile.priceLinkedShare)(s => Sourced(request.priceLinkedShare, s))))
-      revised(before.copy(stopReviews = before.stopReviews.filter(_.status == ReviewStatus.Stop), record = Some(record), events = event(before, session, "Credit profile added", JsonFormatter.Compact(request.json))))
+      revised(before.copy(stopReviews = before.stopReviews.filter(_.status == ReviewStatus.Stop), record = Some(record),
+        recommendation = request.recommendation, recommendationBasis = request.recommendationBasis,
+        events = event(before, session, "Credit profile added", JsonFormatter.Compact(request.json))))
+    }
+  }
+
+  def refreshPublicEvidence(session: SessionView, id: String, request: DealActionRequest): WorkspaceDeal = {
+    val retained = store.get(session.tenantId, id)
+    require(retained.publicIssuer.nonEmpty, "This action requires a public-company file")
+    val record = retained.record.getOrElse(throw new IllegalArgumentException("Build the credit profile first"))
+    val enriched = PublicRecordEvidence.enrich(store, session.tenantId, retained, PublicRecordEvidence.periods(record))
+    store.change(session.tenantId, id, request.revision) { before =>
+      editable(before)
+      revised(before.copy(record = Some(enriched), events = event(before, session, "Filing details refreshed",
+        "Retained filing ratings, officers, facility disclosure and interim periods refreshed; analyst decisions preserved")))
     }
   }
 
@@ -236,6 +254,8 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
 
   def judgments(session: SessionView, id: String, request: JudgmentRequest): WorkspaceDeal = {
     reason(request.reason)
+    require(request.recommendation.isDefined == request.recommendationBasis.isDefined, "Provide both recommendation and rationale")
+    if (request.recommendation.exists(_ != CreditRecommendation.Pending)) reason(request.recommendationBasis.getOrElse(""))
     store.change(session.tenantId, id, request.revision) { before =>
       editable(before)
       val record = before.record.getOrElse(throw new IllegalArgumentException("A complete sourced deal record is required for credit judgments"))
@@ -247,6 +267,7 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
         request.inputs.covenantIndicative == request.profile.covenant.indicative, "Analyst inputs and credit profile must agree")
       require(request.profile.largestShare.value >= 0 && request.profile.largestShare.value <= 1 &&
         request.profile.priceLinkedShare.value >= 0 && request.profile.priceLinkedShare.value <= 1, "Concentration shares must be between zero and one")
+      require(request.profile.hold.forall(v => v.value > 0 && v.value <= request.profile.commitment.value), "Hold must be positive and no greater than the facility commitment")
       val updated = record.copy(inputs = request.inputs, profile = request.profile)
       val previousRating = CreditAnalysis.run(record).rating.machineGrade
       val updatedRating = CreditAnalysis.run(updated).rating.machineGrade
@@ -255,7 +276,9 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
           Some("Judgment changes affected the calculated risk rating; review the existing override before approval.")
         else record.inputs.ratingReview
       val reviewed = updated.copy(inputs = updated.inputs.copy(ratingReview = pending))
-      revised(before.copy(stopReviews = before.stopReviews.filter(_.status == ReviewStatus.Stop), record = Some(reviewed), events = event(before, session, "Analyst judgments changed", JsonFormatter.Compact(request.json))))
+      revised(before.copy(stopReviews = before.stopReviews.filter(_.status == ReviewStatus.Stop), record = Some(reviewed),
+        recommendation = request.recommendation.getOrElse(before.recommendation), recommendationBasis = request.recommendationBasis.getOrElse(before.recommendationBasis),
+        events = event(before, session, "Analyst judgments changed", JsonFormatter.Compact(request.json))))
     }
   }
 
@@ -264,7 +287,6 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
     store.change(session.tenantId, id, request.revision) { before =>
       editable(before)
       require(before.record.nonEmpty, "A complete credit record is required for a credit recommendation")
-      requireReviewed(before)
       revised(before.copy(recommendation = request.recommendation, recommendationBasis = request.rationale,
         events = event(before, session, "Credit recommendation changed", JsonFormatter.Compact(request.json))))
     }

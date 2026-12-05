@@ -20,6 +20,10 @@ object CovenantComponents {
     } yield current + longTerm
     def row(label: String, values: List[Option[BigDecimal]]): List[String] =
       label :: values.map(_.fold("—")(Format.millions))
+    val ebitda = flows.map { period =>
+      if (record.periods.fiscalYears.contains(period.end.getYear)) record.profile.ebitdaFor(period.end.getYear).fold("—")(Format.millions)
+      else record.profile.ltmEbitda.fold(s"${Format.millions(analysis.ratios.ebitda)} (FY${record.periods.lastYear})")(v => s"${Format.millions(v.value)} (LTM)")
+    }
     val rows = record.profile.covenant.kind match {
       case CovenantKind.MaxNetLeverage =>
         val ebitda = flows.map { period =>
@@ -37,14 +41,14 @@ object CovenantComponents {
       case CovenantKind.MaxDebtToCapitalization =>
         List(row("Debt (carrying amount)", periods.map(carrying)),
           row("Total equity", periods.map(amount(LineItem.TotalEquity, _))),
-          row("Total capitalization", periods.map(p => for { debt <- carrying(p); equity <- amount(LineItem.TotalEquity, p) } yield debt + equity)))
+          row("Total capitalization", periods.map(p => for { debt <- carrying(p); equity <- amount(LineItem.TotalEquity, p) } yield debt + equity)),
+          "EBITDA" :: ebitda)
     }
     val links = (for {
       (values, r) <- rows.zipWithIndex
       (value, c) <- values.tail.zipWithIndex if value != "—"
     } yield (r, c + 1) -> s"$audit#sources").toMap
-    val basis = if (record.profile.covenant.kind == CovenantKind.MaxNetLeverage)
-      " EBITDA is full-year in the FY columns; the latest column explicitly identifies the LTM or prior-year EBITDA used in analysis, not interim earnings." else ""
+    val basis = " EBITDA is full-year in the FY columns; the latest column explicitly identifies the LTM or prior-year EBITDA used in analysis, not interim earnings."
     MemoTable("COVENANT COMPONENT DETAIL ($ millions)", "" :: flows.map(_.label), rows,
       Some("Debt, cash, equity and capitalization are period-end balances." + basis +
         " Agreement definitions and the compliance certificate govern." +

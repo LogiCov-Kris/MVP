@@ -37,12 +37,15 @@ object CreditDisclosures {
         val netLeverage = if (NetDebtBasis.findFirstIn(excerpt).nonEmpty) NetLeverage.findAllMatchIn(excerpt).map(_.group(1)).toList.distinct else Nil
         val extensions = Extension.findAllMatchIn(excerpt).map(_.group(1)).toList
         val maturities = if (extensions.nonEmpty) extensions else Maturity.findAllMatchIn(excerpt).map(_.group(1)).toList
+        val unsecuredRevolver = "(?i)unsecured senior debt, including debt under (?:the Company[’']s|our) revolving credit facility".r.findFirstIn(text)
+        val kind = if (excerpt.toLowerCase.contains("the company entered into") && unsecuredRevolver.nonEmpty) "Senior unsecured revolving credit facility"
+          else if (excerpt.toLowerCase.contains("revolving credit facility")) "Revolving credit facility" else "Credit facility"
         val entries = List(ProfileEntry(ProfileField.Commitment, commitments.head.bigDecimal.stripTrailingZeros.toPlainString),
-          ProfileEntry(ProfileField.Agent, agent.group(1).stripPrefix("and ").trim), ProfileEntry(ProfileField.FacilityKind, "Credit facility")) ++
+          ProfileEntry(ProfileField.Agent, agent.group(1).stripPrefix("and ").trim), ProfileEntry(ProfileField.FacilityKind, kind)) ++
           unique(ProfileField.Availability, availability) ++ unique(ProfileField.Maturity, maturities) ++
           (if (covenant.size == 1 && netLeverage.isEmpty) List(ProfileEntry(ProfileField.Covenant, "1"), ProfileEntry(ProfileField.Threshold, covenant.head))
             else if (netLeverage.size == 1 && covenant.isEmpty) List(ProfileEntry(ProfileField.Covenant, "0"), ProfileEntry(ProfileField.Threshold, netLeverage.head)) else Nil)
-        Some(ProfileDisclosure(document.id, document.name, excerpt, entries))
+        Some(ProfileDisclosure(document.id, document.name, excerpt + (if (kind.startsWith("Senior unsecured")) unsecuredRevolver.fold("")(s => " Facility classification disclosure: " + s) else ""), entries))
       }
     }.toList.distinct.take(3)
   }

@@ -35,7 +35,7 @@ class LatestFeedbackSpec extends AnyFlatSpec with Matchers {
     val oxy = FinancialTables.build(CreditAnalysis.run(SampleDeals.occidental))("financials")
     oxy.rows.find(_.head == "Debt (carrying amount)").map(_.tail) should be(Some(List("19,738", "26,116", "22,396", "13,743")))
     oxy.rows.find(_.head == "Total capitalization").map(_.last) should be(Some("56,124"))
-    oxy.rows.exists(_.head.startsWith("EBITDA")) should be(false)
+    oxy.rows.find(_.head == "EBITDA").map(_.last) should be(Some("12,049 (FY2025)"))
   }
 
   it should "label Westlake's EBITDA basis rather than passing annual EBITDA off as interim earnings" in {

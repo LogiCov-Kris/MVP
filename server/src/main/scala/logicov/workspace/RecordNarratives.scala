@@ -104,7 +104,8 @@ object RecordNarratives {
     def prose(section: String, subsection: String): String = section match {
       case "Executive Summary" => paragraphs(
         s"${record.borrower} is reviewed for ${c.value("facility.summary")}. The proposed action is ${profile.facility.action.label.toLowerCase}. The analyst records the credit recommendation separately in the cover and Recommendation section; approving the financial inputs does not itself approve the lending decision.",
-        earnings, s"The final risk rating is ${c.value("rating.mapping")}, from a calculated composite of ${c.value("rating.composite")}. ${c.value("rating.override")}", covenantText)
+        earnings, s"The final risk rating is ${c.value("rating.mapping")}, from a calculated composite of ${c.value("rating.composite")}." +
+          profile.ratingOverride.fold("")(_ => " " + c.value("rating.override")), covenantText)
       case "Financial Analysis" => financial(subsection)
       case "Company Leadership and Management Team" => paragraphs(
         if (record.officers.nonEmpty) "Retained disclosures identify " + record.officers.take(5).map(o => s"${o.name}, ${o.title}").mkString("; ") + ". The table retains the disclosed backgrounds. These are as-of-source appointments; continuity and later succession events must be checked against subsequent disclosures."

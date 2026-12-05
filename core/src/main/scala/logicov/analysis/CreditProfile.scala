@@ -23,7 +23,7 @@ case class CreditProfile(facility: Facility,
                          ratingOverride: Option[RatingOverride],
                          stressScenarios: List[StressScenario],
                          fundedDebt: List[FundedDebt],
-                         proForma: Option[ProForma]) derives RW {
+                         proForma: Option[ProForma], hold: Option[Sourced[BigDecimal]] = None) derives RW {
   def ratingEbitda(periods: SpreadPeriods): (BigDecimal, Period) = ltmEbitda match {
     case Some(ltm) => ltm.value -> periods.latest
     case None => annual(periods.lastYear) -> Period.yearEnd(periods.lastYear)

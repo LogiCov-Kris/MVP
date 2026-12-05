@@ -122,7 +122,8 @@ class MemoReviewPanel(width: () => Double, deal: WorkspaceDeal, changed: Workspa
       val select = element("select", "", label).asInstanceOf[dom.html.Select]
       select.setAttribute("aria-label", "Committee recommendation")
       List("Choose recommendation", "Approve", "Conditional", "Decline").foreach(t => element("option", t, select))
-      val rationale = labelInput("Recommendation rationale", submit)
+      select.selectedIndex = math.max(0, List(CreditRecommendation.Pending, CreditRecommendation.Approve, CreditRecommendation.Conditional, CreditRecommendation.Decline).indexOf(deal.recommendation))
+      val rationale = labelInput("Recommendation rationale", submit, deal.recommendationBasis)
       val send = button("Submit to Committee", submit) {
         val choices = List(CreditRecommendation.Pending, CreditRecommendation.Approve, CreditRecommendation.Conditional, CreditRecommendation.Decline)
         if (select.selectedIndex == 0 || rationale.value.trim.isEmpty) dom.window.alert("Choose a recommendation and provide its rationale.")
@@ -182,6 +183,7 @@ class MemoReviewPanel(width: () => Double, deal: WorkspaceDeal, changed: Workspa
       }
       // innerText needs a rendered element to preserve paragraph breaks.
       clone.style.display = "block"; clone.style.position = "fixed"; clone.style.left = "-10000px"
+      clone.style.whiteSpace = "pre-wrap"
       dom.document.body.appendChild(clone)
       val text = clone.innerText
       clone.remove()

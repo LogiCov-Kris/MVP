@@ -46,7 +46,7 @@ object CreditAnalysis {
     CreditAnalysis(
       record = record,
       ratios = ratios,
-      rating = RatingEngine.rate(inputs, profile.commitment.value, profile.ratingOverride),
+      rating = RatingEngine.rate(inputs, profile.hold.getOrElse(profile.commitment).value, profile.ratingOverride),
       covenant = CovenantHeadroom.compute(profile.covenant, ratios, carryingDebt, grid(LineItem.TotalEquity, latest)),
       stress = stress
     )

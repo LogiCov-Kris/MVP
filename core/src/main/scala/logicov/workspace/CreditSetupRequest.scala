@@ -10,4 +10,5 @@ case class CreditSetupRequest(revision: Long, identifier: String, year: Int,
                               covenantThreshold: BigDecimal, annualEbitda: List[BigDecimal],
                               largestShare: BigDecimal, priceLinkedShare: BigDecimal, concentrationBasis: String,
                               support: Support, supportBasis: String, customerOverTenPercent: Boolean,
-                              documentId: String, citation: String, reason: String) derives RW
+                              documentId: String, citation: String, reason: String, hold: Option[BigDecimal] = None,
+                              recommendation: CreditRecommendation = CreditRecommendation.Pending, recommendationBasis: String = "") derives RW

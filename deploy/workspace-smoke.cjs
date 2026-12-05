@@ -91,7 +91,7 @@ const { chromium } = require('playwright');
     await page.getByText('125', { exact: true }).filter({ visible: true }).first().waitFor();
     await page.getByRole('button', { name: 'Memo', exact: true }).click();
     assert.equal(await page.getByRole('button', { name: 'Generate memo', exact: true }).getAttribute('aria-disabled'), 'true');
-    await page.getByRole('textbox', { name: 'Approval explanation or policy exception', exact: true }).fill('Financial review approved; institution policy not yet supplied');
+    await page.getByRole('textbox', { name: 'Input review explanation or policy exception (not a credit recommendation)', exact: true }).fill('Financial review approved; institution policy not yet supplied');
     await page.getByRole('button', { name: 'Approve reviewed inputs', exact: true }).click();
     await page.getByRole('button', { name: 'Generate memo', exact: true }).click();
     const pdf = page.getByRole('button', { name: /^Download memo PDF/ });

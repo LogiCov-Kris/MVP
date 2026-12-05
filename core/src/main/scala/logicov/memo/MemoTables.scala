@@ -69,8 +69,9 @@ object MemoTables {
       "leadership" -> leadership(record),
       "peers" -> peers(analysis),
       "facility" -> MemoTable("TERM DETAIL", List("Term", "Detail"),
-        CallFacility.flatMap(field => record.callFacts.get(field).map(value => List(field, value))),
-        Some("Terms from the discovery call are per management until tied to the credit agreement.")),
+        CallFacility.flatMap(field => record.callFacts.get(field).map(value => List(field, value))) ++
+          record.profile.hold.toList.map(v => List("Bank hold", Format.billions(v.value))),
+        Some(record.callFacts.getOrElse("Facility disclosure source", "Terms from the discovery call are per management until tied to the credit agreement."))),
       "covenant" -> covenant(analysis),
       "scorecard" -> MemoTable("RISK RATING SCORECARD (Guidance v2.2)", List("Component", "Ratio and anchor result", "Score", "Weight", "Weighted"),
         analysis.rating.components.map(c => List(c.component.label, c.basis, c.score.toString,
@@ -83,7 +84,7 @@ object MemoTables {
         List("Internal risk rating (final)", analysis.rating.grade.mapping,
           MemoContext.internalOutlook(record.profile.agencyRatings.map(_.outlook)), "this memo", "—") :: record.profile.agencyRatings.map { a =>
           List(a.house, a.rating, a.outlook, a.asOf, notches(analysis.rating.notchesVersus(a.rating)))
-        }, Some(("Discovery call" :: record.inputs.agencyUpdates.map(u => s"${u.house}: ${u.source}")).mkString("Sources: ", "; ", "."))),
+        }, Some((record.profile.agencyRatings.map(_.source.describe) ++ record.inputs.agencyUpdates.map(u => s"${u.house}: ${u.source}")).distinct.mkString("Sources: ", "; ", "."))),
       "stress" -> stress(analysis),
       "analyst-inputs" -> analystInputs(analysis),
       "rating-map" -> ratingMap(analysis),
@@ -131,6 +132,8 @@ object MemoTables {
       ("OCF / dividends paid" :: yearly(dividendCover)) :+ NotApplicable,
       ("Gross debt / (gross debt + total equity)" :: years.map(y => capitalization(Period.yearEnd(y)).getOrElse(NotApplicable))) :+
         capitalization(asOf).getOrElse(NotApplicable),
+      ("Facility covenant: " + MemoContext.covenantDescription(profile.covenant.kind, analysis.covenant.threshold) :: years.map(_ => NotApplicable)) :+
+        s"${MemoContext.covenantValue(profile.covenant.kind, analysis.covenant.actual)} (${measuredAt(analysis)})",
       ("(Cash + availability) / debt due within 12 months" :: years.map(_ => NotApplicable)) :+
         s"${liquidity(ratios.liquidityCover)}${if (asOf == periods.latest) "" else s" at ${periods.latest.label}"}"
     ), Some("Annual ratios use period-end balances and annual EBITDA. The rating basis is shown separately; EBITDA calculations and sources are in the audit companion."))
@@ -166,6 +169,7 @@ object MemoTables {
 
   private def peers(analysis: CreditAnalysis): MemoTable = {
     val record = analysis.record
+    if (record.peers.isEmpty) return MemoTable("PEER COMPARISON", Nil, Nil)
     val fy = Period.fiscalYear(record.periods.lastYear)
     val ye = Period.yearEnd(record.periods.lastYear)
     val columns = (record.ticker, record.grid) :: record.peers.map(p => (p.ticker, p.grid))
@@ -253,6 +257,7 @@ object MemoTables {
   private def segments(analysis: CreditAnalysis): MemoTable = {
     val profile = analysis.record.profile
     val years = analysis.record.periods.fiscalYears
+    if (profile.segments.isEmpty) return MemoTable("SEGMENTS ($ millions)", Nil, Nil)
     MemoTable("SEGMENTS ($ millions)", "Segment / measure" :: years.map(y => s"FY$y"),
       profile.segments.flatMap { s =>
         List(s"${s.name}: revenue" :: years.map(y => cell(s.sales.get(y))),

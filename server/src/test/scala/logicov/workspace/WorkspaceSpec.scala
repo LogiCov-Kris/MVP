@@ -329,7 +329,10 @@ class WorkspaceSpec extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
     val reviewed = workflow.judgments(user, deal.id, JudgmentRequest(unreviewed.revision, record.inputs.copy(ratingReview = None), record.profile, "Confirmed existing override", overrideReviewed = true))
     reviewed.record.flatMap(_.inputs.ratingReview) should be(None)
     reviewed.recommendation should be(CreditRecommendation.Pending)
-    intercept[IllegalArgumentException](workflow.recommendation(user, deal.id, RecommendationRequest(reviewed.revision, CreditRecommendation.Conditional, "Premature recommendation")))
+    val recommended = workflow.recommendation(user, deal.id, RecommendationRequest(reviewed.revision, CreditRecommendation.Conditional, "Draft recommendation subject to review"))
+    recommended.recommendation should be(CreditRecommendation.Conditional)
+    recommended.submission should be(None)
+    intercept[IllegalArgumentException](workflow.submit(user, deal.id, SubmissionRequest(recommended.revision, CreditRecommendation.Conditional, "Review still required")))
   }
 
   it should "block stopped checks, preserve their evidence and invalidate approval when changed" in {
@@ -377,7 +380,8 @@ class WorkspaceSpec extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
     val reviewed = workflow.reviewStops(user, created.id, StopReviewRequest(created.revision, clearChecks))
     val approved = workflow.approve(user, created.id, DealActionRequest(reviewed.revision, "Synthetic policy exception"))
     val claimed = workflow.claim(user, created.id, DealActionRequest(approved.revision))
-    val evidence = Map("1.1" -> NarrativeText("Reviewed generated prose", Nil, promptHash = "synthetic", basis = NarrativeBasis.ApprovedRecord))
+    val evidence = Map("1.1" -> NarrativeText("Reviewed generated prose", Nil, promptHash = "synthetic", basis = NarrativeBasis.ApprovedRecord),
+      "3.0" -> NarrativeText("Public business context", Nil, publicSources = List("https://www.sec.gov/example"), basis = NarrativeBasis.PublicEvidence))
     val bytes = JsonFormatter.Compact(evidence.json).getBytes("UTF-8")
     val metadata = workflow.document("generated-narrative-evidence.json", "application/json", bytes)
     val completed = workflow.complete(user, claimed, List(metadata -> bytes), "synthetic-pdf")
@@ -399,7 +403,7 @@ class WorkspaceSpec extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
     edited.sectionReviews should be(empty)
     edited.submission should be(None)
     edited.memo should be(None)
-    edited.generatedNarratives should be(empty)
+    edited.generatedNarratives should be(evidence.filter((_, text) => text.basis == NarrativeBasis.PublicEvidence))
     edited.narratives("Executive Summary") should be("Updated {{borrower}} assessment")
     intercept[IllegalArgumentException](workflow.submit(user, edited.id, SubmissionRequest(edited.revision, CreditRecommendation.Approve, "Review was invalidated")))
   }

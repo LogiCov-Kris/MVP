@@ -76,6 +76,7 @@ object WorkspaceEndpoint extends ConnectionFilter {
         case (HttpMethod.Post, List(id, "identity")) => body[BorrowerRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.borrower(session, id, r)))
         case (HttpMethod.Post, List(id, "documents")) => body[DocumentRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.attach(session, id, r)))
         case (HttpMethod.Post, List(id, "profile")) => body[CreditSetupRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.setup(session, id, r)))
+        case (HttpMethod.Post, List(id, "public-evidence")) => body[DealActionRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.refreshPublicEvidence(session, id, r)))
         case (HttpMethod.Post, List(id, "profile-draft")) => body[ProfileDraftRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.saveProfileDraft(session, id, r)))
         case (HttpMethod.Post, List(id, "import-preview")) => body[ImportReviewRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.importPreview(session, id, r)))
         case (HttpMethod.Post, List(id, "import-replace")) => body[ImportReviewRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.replaceImport(session, id, r)))

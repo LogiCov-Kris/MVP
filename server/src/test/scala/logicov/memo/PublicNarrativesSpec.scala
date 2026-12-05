@@ -14,7 +14,7 @@ class PublicNarrativesSpec extends AnyFlatSpec with Matchers {
         prompts = prompts :+ prompt
         Task.pure("Public Example operates in its disclosed industry.")
       }).sync()
-    result.keySet should be(PublicNarratives.Sections)
+    result.keySet should be(Set(PublicNarratives.Industry, PublicNarratives.Leadership))
     prompts.size should be(2)
     prompts.forall(p => !p.contains("recommendation") && !p.contains("financial results:")) should be(true)
     prompts.exists(_.contains("Jane Public")) should be(true)
@@ -24,6 +24,19 @@ class PublicNarrativesSpec extends AnyFlatSpec with Matchers {
     val fetch: Long => PublicCompany = _ => fail("Unexpected public fetch")
     PublicNarratives.generate(0L, PublicNarratives.Sections, fetch).sync() should be(Map.empty)
     PublicNarratives.generate(123L, Set.empty, fetch).sync() should be(Map.empty)
+  }
+
+  it should "use filing context for financial and risk prose without receiving a deal record" in {
+    val evidence = Map(PublicNarratives.Financial -> "Reported revenue fell after lower realized prices.",
+      PublicNarratives.Risks -> "Commodity prices expose cash flow to volatility.")
+    val company = PublicCompany("Public Example", "Energy", None, "https://www.sec.gov/example", evidence)
+    val result = PublicNarratives.generate(123L, evidence.keySet, _ => company, (_, prompt) => {
+      if (prompt.contains("exactly six paragraphs")) Task.pure(List.fill(6)("Risk: Commodity prices affect cash flow. Mitigant: No documented protection is established.").mkString("\n\n"))
+      else Task.pure("Reported revenue fell after lower realized prices.")
+    }).sync()
+    result.keySet should be(evidence.keySet)
+    result.values.foreach(_.basis should be(NarrativeBasis.PublicEvidence))
+    result(PublicNarratives.Financial).publicEvidence should include(evidence(PublicNarratives.Financial))
   }
 
   it should "propagate provider failures and reject unsupported figures" in {

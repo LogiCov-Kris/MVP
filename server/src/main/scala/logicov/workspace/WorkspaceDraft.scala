@@ -73,7 +73,11 @@ object WorkspaceDraft {
   def prepare(deal: WorkspaceDeal, drafts: Map[String, NarrativeText] = Map.empty): WorkspaceDraft = {
     val base = context(deal)
     val values = base.values
-    val selected = narrativeTemplate.sections
+    val selected = narrativeTemplate.sections.map(section => section.copy(blocks = section.blocks.map {
+      case MemoBlock.Subheading("2.2 Income Statement and Segments") if deal.record.exists(_.profile.segments.isEmpty) =>
+        MemoBlock.Subheading("2.2 Income Statement")
+      case block => block
+    }))
     val generated = RecordNarratives.build(deal, narrativeTemplate) ++ deal.generatedNarratives ++ drafts
     def structured(title: String): Boolean = title != "Recommendation" && !deal.narratives.contains(title) &&
       blockSections.exists((key, section) => section == title && generated.contains(key))

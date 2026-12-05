@@ -9,7 +9,8 @@ import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 
-case class PublicCompany private[memo](name: String, industry: String, officers: Option[String], source: String)
+case class PublicCompany private[memo](name: String, industry: String, officers: Option[String], source: String,
+                                      excerpts: Map[String, String] = Map.empty, leadershipSource: Option[String] = None)
 
 object PublicCompany {
   def load(cik: Long): PublicCompany = {
@@ -45,7 +46,30 @@ object PublicCompany {
       require(accession.matches("[0-9]{18}") && document.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]*"), "Invalid public filing location")
       s"https://www.sec.gov/Archives/edgar/data/$cik/$accession/$document"
     }
-    PublicCompany(name, industry, filing.flatMap(url => OfficerSection.find(read(url))),
-      filing.getOrElse(f"https://data.sec.gov/submissions/CIK$cik%010d.json"))
+    val document = filing.map(read)
+    val text = document.map(OfficerSection.plain).getOrElse("")
+    def section(heading: String, length: Int): Option[String] = {
+      val starts = ("(?i)" + heading).r.findAllMatchIn(text).map(_.start).toList
+      starts.lastOption.map(at => text.slice(at, at + length))
+    }
+    val annualOfficers = document.flatMap(OfficerSection.find)
+    val proxyIndex = recent("form").asVector.indexWhere(_.asString == "DEF 14A")
+    val proxy = Option.when(annualOfficers.isEmpty && proxyIndex >= 0) {
+      val accession = recent("accessionNumber").asVector(proxyIndex).asString.replace("-", "")
+      val filename = recent("primaryDocument").asVector(proxyIndex).asString
+      require(accession.matches("[0-9]{18}") && filename.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]*"), "Invalid public proxy location")
+      val url = s"https://www.sec.gov/Archives/edgar/data/$cik/$accession/$filename"
+      url -> OfficerSection.find(read(url))
+    }.filter(_._2.nonEmpty)
+    val officers = annualOfficers.orElse(proxy.flatMap(_._2)).orElse {
+      val certifications = "31\\.[12]\\s+[A-Z][A-Za-z .’'-]{3,70},\\s+[^;]{5,180}?,\\s+Certification pursuant[^.]{0,150}".r.findAllIn(text).toList.distinct
+      Option.when(certifications.nonEmpty)(certifications.mkString("\n"))
+    }
+    val excerpts = List(
+      PublicNarratives.Industry -> section("Item\\s+1\\.?\\s+Business", 20000),
+      PublicNarratives.Financial -> section("Item\\s+7\\.?\\s+Management", 30000),
+      PublicNarratives.Risks -> section("Item\\s+1A\\.?\\s+Risk Factors", 40000)
+    ).flatMap((title, text) => text.map(title -> _)).toMap
+    PublicCompany(name, industry, officers, filing.getOrElse(f"https://data.sec.gov/submissions/CIK$cik%010d.json"), excerpts, proxy.map(_._1))
   }
 }
