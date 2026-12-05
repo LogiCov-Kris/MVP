@@ -60,4 +60,16 @@ class PublicNarrativesSpec extends AnyFlatSpec with Matchers {
     company.officers should be(None)
     intercept[IllegalArgumentException](PublicCompany.fromSubmissions(data, 456L, _ => fail("Unexpected fetch")))
   }
+
+  it should "use section headings instead of contents entries or later cross references" in {
+    val data = JsonParser("""{"cik":"123","name":"Public Example","sicDescription":"Energy","filings":{"recent":{"form":["10-K"],"accessionNumber":["0000000123-26-000001"],"primaryDocument":["annual.htm"]}}}""")
+    val html = "<div>Item 1. Business 12</div><div>ITEM 1. Business</div><p>Disclosed operating business.</p>" +
+      "<div>Item 1A. Risk Factors</div><p>Disclosed commodity exposure.</p>" +
+      "<div>Item 7. Management’s Discussion and Analysis of Financial Condition and Results of Operations</div>" +
+      "<p>Disclosed financial trends.</p><p>See Item 1. Business and Item 1A. Risk Factors in this report.</p>"
+    val company = PublicCompany.fromSubmissions(data, 123L, _ => html)
+    company.excerpts(PublicNarratives.Industry) should startWith("ITEM 1. Business Disclosed operating business.")
+    company.excerpts(PublicNarratives.Risks) should startWith("Item 1A. Risk Factors Disclosed commodity exposure.")
+    company.excerpts(PublicNarratives.Financial) should include("Disclosed financial trends.")
+  }
 }

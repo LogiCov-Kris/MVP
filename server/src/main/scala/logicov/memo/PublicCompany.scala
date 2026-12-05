@@ -48,9 +48,11 @@ object PublicCompany {
     }
     val document = filing.map(read)
     val text = document.map(OfficerSection.plain).getOrElse("")
+    val blocks = document.toList.flatMap(_.replaceAll("(?i)</(?:div|p|tr|h[1-6])\\s*>", "\n").split("\n").toList)
+      .map(OfficerSection.plain).map(_.trim).filter(_.nonEmpty)
     def section(heading: String, length: Int): Option[String] = {
-      val starts = ("(?i)" + heading).r.findAllMatchIn(text).map(_.start).toList
-      starts.lastOption.map(at => text.slice(at, at + length))
+      val start = blocks.indexWhere(_.matches("(?i)" + heading))
+      Option.when(start >= 0)(blocks.drop(start).mkString(" ").take(length))
     }
     val annualOfficers = document.flatMap(OfficerSection.find)
     val proxyIndex = recent("form").asVector.indexWhere(_.asString == "DEF 14A")
@@ -67,7 +69,7 @@ object PublicCompany {
     }
     val excerpts = List(
       PublicNarratives.Industry -> section("Item\\s+1\\.?\\s+Business", 20000),
-      PublicNarratives.Financial -> section("Item\\s+7\\.?\\s+Management", 30000),
+      PublicNarratives.Financial -> section("Item\\s+7\\.?\\s+Management[’']s Discussion and Analysis of Financial Condition and Results of Operations\\.?", 30000),
       PublicNarratives.Risks -> section("Item\\s+1A\\.?\\s+Risk Factors", 40000)
     ).flatMap((title, text) => text.map(title -> _)).toMap
     PublicCompany(name, industry, officers, filing.getOrElse(f"https://data.sec.gov/submissions/CIK$cik%010d.json"), excerpts, proxy.map(_._1))
