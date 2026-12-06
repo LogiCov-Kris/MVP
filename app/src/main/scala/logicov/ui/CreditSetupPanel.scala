@@ -271,8 +271,16 @@ class CreditSetupPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Boo
             if (suggestion.field == ProfileField.Concentration) found.find(_.field == ProfileField.ConcentrationBasis).foreach(v => basis.value @= v.value)
           })
           use.enabled := !busy()
-          Column(8.0)(WorkspaceStyle.paragraph(suggestion.value + "% · " + suggestion.explanation, inner, 13.0),
-            WorkspaceStyle.paragraph(suggestion.sources.map(_.describe).mkString("\n"), inner, 12.0), use)
+          val expanded = Var(false)
+          val toggle = WorkspaceStyle.button("View supporting disclosure", () => expanded @= !expanded())
+          expanded.attach(value => toggle.node.el.setAttribute("aria-expanded", value.toString))
+          val explanation = if (suggestion.field == ProfileField.Concentration)
+            "Source-supported concentration. Confirm that the measure above is appropriate for the credit review."
+          else "Source-supported commodity exposure. Hedging does not remove industry exposure."
+          val panel = Column(8.0)()
+          panel.children := Vector(WorkspaceStyle.paragraph(suggestion.value + "% · " + explanation, inner, 13.0), toggle) ++
+            (if (expanded()) Vector(WorkspaceStyle.paragraph(suggestion.explanation + "\n" + suggestion.sources.map(_.describe).mkString("\n"), inner, 12.0)) else Vector.empty) ++ Vector(use)
+          panel
         }.toVector)
   } else riskEvidence.children @= Vector.empty
   private val derived = suggestions.filter(_.field == ProfileField.Ebitda).map(s => WorkspaceStyle.paragraph(s.explanation + "\n" + s.sources.map(_.describe).mkString("\n"), inner, 12.0))
