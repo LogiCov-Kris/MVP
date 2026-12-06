@@ -11,7 +11,7 @@ object FinancialTables {
     import LineItem.*
     val record = a.record
     val flows = (record.periods.fiscalYears.map(Period.fiscalYear) :+ record.periods.interim).distinct
-    val balances = (record.periods.fiscalYears.map(Period.yearEnd) :+ record.periods.latest).distinct
+    val balances = (record.periods.fiscalYears.map(Period.yearEnd) :+ record.periods.reportedBalance(record.grid)).distinct
     def table(title: String, periods: List[Period], lines: List[(String, LineItem)]): MemoTable = {
       val present = lines.filter((_, item) => periods.exists(p => record.grid.get(item, p).isDefined))
       val rows = present.map((label, item) => labelled(label, item, periods) :: periods.map(p =>
@@ -22,7 +22,7 @@ object FinancialTables {
         value <- record.grid.get(item, period)
       } yield (r, c + 1) -> s"${record.ticker.toLowerCase}-audit.html#${SourceAnchor.id(record.ticker, item, period)}").toMap
       MemoTable(title, "" :: periods.map(_.label), rows,
-        Some(s"$$ millions. Interim results are not annualized. Linked values open their source. $Unavailable means no figure was extracted from the retained sources for that period."), links)
+        Some(s"$$ millions. Interim results are not annualized. Covenant and liquidity calculations use the complete balance sheet dated ${record.periods.latest.label}. Linked values open their source. $Unavailable means no figure was extracted from the retained sources for that period."), links)
     }
     /** A line the filing does not report directly, such as liabilities computed as assets less equity, says so. */
     def labelled(label: String, item: LineItem, periods: List[Period]): String =

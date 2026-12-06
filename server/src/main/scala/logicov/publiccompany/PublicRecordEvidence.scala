@@ -1,10 +1,9 @@
 package logicov.publiccompany
 
 import fabric.io.JsonParser
-import logicov.analysis.AgencyRating
+import logicov.analysis.{AgencyRating, SpreadPeriods}
 import logicov.deal.{ContextDocument, DealRecord, ExecutiveOfficer}
 import logicov.edgar.{OfficerSection, RatingsDisclosure}
-import logicov.grid.Period
 import logicov.source.Source
 import logicov.workspace.{ProfileField, WorkspaceDeal, WorkspaceDocument, WorkspaceStore}
 
@@ -87,11 +86,6 @@ object PublicRecordEvidence {
   }
 
   def periods(record: DealRecord): DealRecord = {
-    val yearEnd = Period.yearEnd(record.periods.lastYear)
-    val interim = record.grid.values.map(_.period).filter(p => p.start.nonEmpty && p.end.isAfter(yearEnd.end))
-      .sortBy(p => (p.end.toEpochDay, -p.start.fold(0L)(_.toEpochDay))).lastOption.getOrElse(record.periods.interim)
-    val latest = record.grid.values.map(_.period).filter(p => p.start.isEmpty && !p.end.isBefore(yearEnd.end))
-      .sortBy(_.end.toEpochDay).lastOption.getOrElse(record.periods.latest)
-    record.copy(periods = record.periods.copy(interim = interim, latest = latest))
+    record.copy(periods = SpreadPeriods.forGrid(record.periods.fiscalYears, record.grid))
   }
 }

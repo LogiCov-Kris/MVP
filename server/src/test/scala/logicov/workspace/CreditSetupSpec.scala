@@ -66,4 +66,21 @@ class CreditSetupSpec extends AnyFlatSpec with Matchers {
     FinancialTables.build(analysis)("income-statement").headers should contain(flow.label)
     intercept[IllegalArgumentException](CreditSetup.build(deal, request.copy(hold = Some(21))))
   }
+
+  it should "display incomplete interim statements without assuming missing debt is zero" in {
+    val end = LocalDate.of(2026, 9, 30)
+    val flow = Period("YTD September 2026", Some(LocalDate.of(2026, 1, 1)), end)
+    val balance = Period("Sep 30, 2026", None, end)
+    val latest = deal.grid.values.filter(v => v.period.end.getYear == 2025 && !Set(LineItem.CurrentDebt, LineItem.DebtPrincipal).contains(v.item))
+      .map(v => v.copy(period = if (v.period.start.nonEmpty) flow else balance))
+    val record = CreditSetup.build(deal.copy(grid = deal.grid.copy(values = deal.grid.values ++ latest)), request)
+    record.periods.latest should be(Period.yearEnd(2025))
+    record.periods.reportedBalance(record.grid) should be(balance)
+    record.periods.interim should be(flow)
+    val tables = FinancialTables.build(CreditAnalysis.run(record))
+    tables("balance-sheet").headers should contain(balance.label)
+    tables("financials").headers should contain(flow.label)
+    tables("balance-sheet").note.getOrElse("") should include("Dec 31, 2025")
+    record.grid.get(LineItem.CurrentDebt, balance) should be(None)
+  }
 }

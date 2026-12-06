@@ -28,7 +28,7 @@ object MemoTables {
     val periods = record.periods
     val years = periods.fiscalYears.map(Period.fiscalYear)
     val flows = (years :+ periods.interim).distinct
-    val balances = (periods.fiscalYears.map(Period.yearEnd) :+ periods.latest).distinct
+    val balances = (periods.fiscalYears.map(Period.yearEnd) :+ periods.reportedBalance(grid)).distinct
     Map(
       "financial-covenant-components" -> CovenantComponents.build(analysis),
       "segments" -> segments(analysis),

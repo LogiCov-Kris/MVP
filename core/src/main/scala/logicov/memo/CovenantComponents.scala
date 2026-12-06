@@ -8,7 +8,7 @@ object CovenantComponents {
   def build(analysis: CreditAnalysis): MemoTable = {
     val record = analysis.record
     val grid = record.grid
-    val periods = (record.periods.fiscalYears.map(Period.yearEnd) :+ record.periods.latest).distinct
+    val periods = (record.periods.fiscalYears.map(Period.yearEnd) :+ record.periods.reportedBalance(record.grid)).distinct
     val flows = (record.periods.fiscalYears.map(Period.fiscalYear) :+ record.periods.interim).distinct
     val audit = s"${record.ticker.toLowerCase}-audit.html"
     def amount(item: LineItem, period: Period): Option[BigDecimal] = grid.get(item, period).map(_.value)

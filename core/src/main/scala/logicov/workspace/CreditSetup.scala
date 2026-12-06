@@ -44,11 +44,7 @@ object CreditSetup {
     val inputs = AnalystInputs(identifier, cik, request.support, request.supportBasis, Nil, None,
       request.customerOverTenPercent, None, EbitdaBasis(None, Some(if (calculated.nonEmpty) "Analyst-confirmed unadjusted EBITDA" else "Analyst-confirmed EBITDA"), None),
       false, None, Nil, None, Nil)
-    val interim = deal.grid.values.map(_.period).filter(p => p.start.nonEmpty && p.end.isAfter(yearEnd.end))
-      .sortBy(p => (p.end.toEpochDay, -p.start.fold(0L)(_.toEpochDay))).lastOption.getOrElse(Period.fiscalYear(request.year))
-    val latest = deal.grid.values.map(_.period).filter(p => p.start.isEmpty && !p.end.isBefore(yearEnd.end))
-      .sortBy(_.end.toEpochDay).lastOption.getOrElse(yearEnd)
-    val created = DealRecord(deal.grid.entity, identifier, cik, SpreadPeriods(years, interim, latest),
+    val created = DealRecord(deal.grid.entity, identifier, cik, SpreadPeriods.forGrid(years, deal.grid),
       deal.grid, profile, Map.empty, Nil, inputs)
     val record = deal.record.fold(created) { previous =>
       previous.copy(grid = deal.grid, periods = created.periods, profile = profile.copy(
