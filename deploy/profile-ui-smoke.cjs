@@ -104,7 +104,7 @@ const { chromium } = require('playwright');
     const narrativeSaved=page.waitForResponse(r=>r.url().endsWith('/narratives')&&r.request().method()==='POST');
     await page.getByRole('button', {name:'Save narrative',exact:true}).click();
     const narrativeResponse=await narrativeSaved;assert.equal(narrativeResponse.status(),200,await narrativeResponse.text());
-    const narrativeDeal=await narrativeResponse.json();assert(narrativeDeal.narratives['Executive Summary'].includes('\n\n'));assert.equal(narrativeDeal.recommendation,'CreditRecommendation.Approve');await page.getByText(new RegExp('Revision '+narrativeDeal.revision+' ·')).first().waitFor();
+    const narrativeDeal=await narrativeResponse.json();assert.equal(narrativeDeal.narratives['Executive Summary'],'Reviewed borrower: {{borrower}}.\n\nSecond paragraph. <script>must remain text</script>');assert.equal(narrativeDeal.recommendation,'CreditRecommendation.Approve');await page.getByText(new RegExp('Revision '+narrativeDeal.revision+' ·')).first().waitFor();
     await page.locator('#memo-section-0').getByText(/Reviewed borrower:/).waitFor();
     assert.equal(await page.getByRole('button',{name:'Submit to Committee',exact:true}).count(),0);
     await page.getByRole('textbox', { name: 'Input review explanation or policy exception (not a credit recommendation)', exact: true }).fill('Synthetic profile verification without institution policy');

@@ -187,7 +187,7 @@ class MemoReviewPanel(width: () => Double, deal: WorkspaceDeal, changed: Workspa
       dom.document.body.appendChild(clone)
       val text = clone.innerText
       clone.remove()
-      text
+      text.replaceAll("\n{3,}", "\n\n")
     }
     if (section.title.contains("Risk Factors")) {
       val ordering = element("details", "", panel)
