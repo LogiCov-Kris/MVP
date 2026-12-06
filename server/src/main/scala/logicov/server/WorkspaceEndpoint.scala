@@ -164,7 +164,7 @@ object WorkspaceEndpoint extends ConnectionFilter {
           WorkspaceService.workflow.complete(session, active, files, pdf._1.id)
         }.unit.handleError { cause => Task {
           scribe.error("Memo generation failed", cause)
-          try WorkspaceService.workflow.fail(session, active)
+          try WorkspaceService.workflow.fail(session, active, MemoFailure.classify(cause))
           catch { case conflict: WorkspaceConflict => scribe.warn("Generation lease superseded; newer revision retained", conflict) }
           ()
         }}.guarantee(Task(jobs.release()).unit).start.flatMap(_ => WebEndpoint.json(exchange, 202, claimed))

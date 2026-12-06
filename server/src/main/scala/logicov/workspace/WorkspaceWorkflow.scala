@@ -394,11 +394,11 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
         events = event(current, session, "Memo generated", s"PDF $pdf; approved revision ${current.approval.map(_.revision).getOrElse(0L)}"))
     }
 
-  def fail(session: SessionView, claimed: WorkspaceDeal): Unit = {
+  def fail(session: SessionView, claimed: WorkspaceDeal, failure: MemoFailure = MemoFailure.Generic): Unit = {
     store.change(session.tenantId, claimed.id, claimed.revision) { current =>
       require(current.lease == claimed.lease, "Generation lease changed")
-      current.copy(stage = DealStage.Failed, lease = None, failure = Some("Memo generation failed. The approved revision is retained; retry generation."),
-        events = event(current, session, "Generation failed", "Approved snapshot retained for retry"))
+      current.copy(stage = DealStage.Failed, lease = None, failure = Some(failure.explanation),
+        events = event(current, session, "Generation failed", s"${failure.toString}: approved snapshot retained for retry"))
     }
     ()
   }
