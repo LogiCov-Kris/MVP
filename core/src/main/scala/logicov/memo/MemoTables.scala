@@ -457,7 +457,7 @@ object MemoTables {
       MemoTable("LEADERSHIP", List("Name", "Title (filing)", "Age", "Background"),
         (appointed ++ filed).sortBy(_._1).map(_._2).take(TopOfficers),
         Some(record.officers.headOption.fold("")(o => s"Titles, ages and backgrounds as written in the ${o.source.describe.takeWhile(_ != ' ')}. " +
-          "Changes management stated on the discovery call are noted in the background; a person with no age was appointed after the filing.")))
+          "Roles reflect the source date. Ages and backgrounds are shown only when supported by the retained disclosure; missing details do not imply an appointment date.")))
     }
   }
 
