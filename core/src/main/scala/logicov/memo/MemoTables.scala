@@ -70,8 +70,9 @@ object MemoTables {
       "peers" -> peers(analysis),
       "facility" -> MemoTable("TERM DETAIL", List("Term", "Detail"),
         CallFacility.flatMap(field => record.callFacts.get(field).map(value => List(field, value))) ++
-          record.profile.hold.toList.map(v => List("Bank hold", Format.billions(v.value))),
-        Some(record.callFacts.getOrElse("Facility disclosure source", "Terms from the discovery call are per management until tied to the credit agreement."))),
+          record.profile.hold.toList.map(v => List("Bank hold", s"$$${Format.decimal(v.value).stripSuffix(".00")} million")),
+        Some(if (record.callFacts.contains("Facility disclosure source")) "Terms from the retained SEC credit-agreement disclosure. See the source appendix for the underlying filing."
+          else "Terms from the discovery call are per management until tied to the credit agreement.")),
       "covenant" -> covenant(analysis),
       "scorecard" -> MemoTable("RISK RATING SCORECARD (Guidance v2.2)", List("Component", "Ratio and anchor result", "Score", "Weight", "Weighted"),
         analysis.rating.components.map(c => List(c.component.label, c.basis, c.score.toString,

@@ -48,7 +48,7 @@ object MemoContext {
       "source.audit" -> s"${record.ticker.toLowerCase}-audit.html",
       "facility.pricing" -> record.callFacts.get("Existing pricing grid").orElse(record.callFacts.get("Drawn margin"))
         .orElse(record.callFacts.get("Pricing")).fold("The applicable pricing-grid step has not been extracted or verified; this is not a statement that pricing is unpublished.")(p =>
-          s"${if (record.callFacts.contains("Facility disclosure source")) "Disclosed facility terms" else "Existing terms per management"}: $p. Confirm the applicable ratings step in the executed agreement before closing."),
+          s"${if (record.callFacts.contains("Facility disclosure source")) "Disclosed facility terms" else "Existing terms per management"}: ${p.stripSuffix(".")}. Confirm the applicable ratings step in the executed agreement before closing."),
       "ticker" -> record.ticker,
       "date" -> memoDate.format(Display),
       "reference" -> reference,
@@ -57,7 +57,7 @@ object MemoContext {
       "facility.amount" -> Format.billions(profile.commitment.value),
       "facility.kind" -> facility.kind,
       "facility.summary" -> (s"${Format.billions(profile.commitment.value)} ${facility.kind} to ${facility.maturity.value}" +
-        profile.hold.fold("")(v => s"; bank Hold ${Format.billions(v.value)}")),
+        profile.hold.fold("")(v => s"; bank Hold $${Format.decimal(v.value).stripSuffix(".00")} million")),
       "facility.action" -> facility.action.label,
       "facility.recommendation" -> {
         val subject = s"${Format.billions(profile.commitment.value)} ${facility.kind} to ${facility.maturity.value}"
