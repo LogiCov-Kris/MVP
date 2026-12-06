@@ -6,6 +6,7 @@ import rapid.Task
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.HexFormat
+import scala.util.{Failure, Success, Try}
 
 object PublicNarratives {
   val Industry = "Industry and Competitive Analysis"
@@ -30,13 +31,24 @@ object PublicNarratives {
         case _ => None
       }
       Task.parSequenceBounded(requests.map { (section, evidence) =>
-        complete(Instructions, evidence).map { response =>
+        def draft(remaining: Int, correction: String = ""): Task[String] = complete(Instructions + correction, evidence).flatMap { response =>
           val text = response.trim
+          val checked = Try {
           require(text.nonEmpty && text.length <= 12000, "Public narrative response is empty or too long")
           require(NarrativeCheck.unverified(text, evidence).isEmpty, "Public narrative contains unsupported figures")
           require(!text.toLowerCase.contains("single commodity"), "Public narrative contains unsupported commodity wording")
           if (section == Risks) require(text.split("\\n\\s*\\n").count(p => p.trim.startsWith("Risk:") && p.contains("Mitigant:")) == 6,
             "Public risk commentary must contain six paired risks and mitigants")
+          text
+          }
+          checked match {
+            case Success(value) => Task.pure(value)
+            case Failure(error) if remaining > 0 => draft(remaining - 1,
+              " A prior response failed validation: " + error.getMessage + ". Use only figures explicitly present in the evidence, omit derived or converted figures, and follow the requested paragraph format exactly.")
+            case Failure(error) => Task.error(error)
+          }
+        }
+        draft(2).map { text =>
           val source = if (section == Leadership) company.leadershipSource.getOrElse(company.source)
             else if (section == Industry && !company.excerpts.contains(Industry)) f"https://data.sec.gov/submissions/CIK$cik%010d.json" else company.source
           val prompt = Instructions + "\n" + evidence

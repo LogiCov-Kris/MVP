@@ -51,6 +51,17 @@ class PublicNarrativesSpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  it should "retry rejected public prose without accepting unsupported figures" in {
+    val company = PublicCompany("Public Example", "Manufacturing", None, "https://www.sec.gov/example")
+    var attempts = 0
+    val result = PublicNarratives.generate(123L, Set(PublicNarratives.Industry), _ => company, (_, _) => {
+      attempts += 1
+      Task.pure(if (attempts == 1) "Revenue was $987654 million." else "Public Example operates in manufacturing.")
+    }).sync()
+    attempts should be(2)
+    result(PublicNarratives.Industry).text should not include "987654"
+  }
+
   it should "restrict filing retrieval to SEC locations and validate issuer identity" in {
     val data = JsonParser("""{"cik":"123","name":"Public Example","sicDescription":"Manufacturing","filings":{"recent":{"form":["10-K"],"accessionNumber":["0000000123-26-000001"],"primaryDocument":["annual.htm"]}}}""")
     val company = PublicCompany.fromSubmissions(data, 123L, url => {
