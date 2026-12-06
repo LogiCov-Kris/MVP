@@ -1,0 +1,27 @@
+name: Inspect development service
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/master'
+    environment: dev
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/469625584366/locations/global/workloadIdentityPools/logicov-dev-github/providers/github
+          service_account: logicov-dev-deploy@logicov.iam.gserviceaccount.com
+          project_id: logicov
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Read development status and recent generation errors
+        run: |
+          gcloud run services describe logicov-dev --project logicov --region us-central1 --format='json(status)' > development-status.json
+          gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="logicov-dev" AND (textPayload:"Memo generation failed" OR textPayload:"Exception" OR severity>=ERROR)' --project logicov --freshness=30m --limit=100 --format=json > development-errors.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: development-diagnostics
+          path: development-*.json
+          retention-days: 3
