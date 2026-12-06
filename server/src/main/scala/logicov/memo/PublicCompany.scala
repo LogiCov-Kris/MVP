@@ -60,7 +60,8 @@ object PublicCompany {
       Option.when(found.nonEmpty)(found.mkString("\n"))
     }
     def dated(index: Int, excerpt: String): String =
-      recent.get("reportDate").flatMap(_.asVector.lift(index)).fold("")(date => s"Reporting date: ${date.asString}. ") + excerpt
+      recent.get("filingDate").flatMap(_.asVector.lift(index)).fold("")(date => s"Filing date: ${date.asString}. ") +
+        recent.get("reportDate").flatMap(_.asVector.lift(index)).fold("")(date => s"Reporting period ended: ${date.asString}. ") + excerpt
     val quarterIndex = recent("form").asVector.indexWhere(_.asString == "10-Q")
     val currentOfficers = Option.when(quarterIndex >= 0 && (annual < 0 || quarterIndex < annual)) {
       val url = filingUrl(quarterIndex)
