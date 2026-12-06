@@ -40,12 +40,13 @@ object PublicCompany {
     val industry = data("sicDescription").asString
     val recent = data("filings")("recent")
     val annual = recent("form").asVector.indexWhere(_.asString == "10-K")
-    val filing = Option.when(annual >= 0) {
-      val accession = recent("accessionNumber").asVector(annual).asString.replace("-", "")
-      val document = recent("primaryDocument").asVector(annual).asString
+    def filingUrl(index: Int): String = {
+      val accession = recent("accessionNumber").asVector(index).asString.replace("-", "")
+      val document = recent("primaryDocument").asVector(index).asString
       require(accession.matches("[0-9]{18}") && document.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]*"), "Invalid public filing location")
       s"https://www.sec.gov/Archives/edgar/data/$cik/$accession/$document"
     }
+    val filing = Option.when(annual >= 0)(filingUrl(annual))
     val document = filing.map(read)
     val text = document.map(OfficerSection.plain).getOrElse("")
     val blocks = document.toList.flatMap(_.replaceAll("(?i)</(?:div|p|tr|h[1-6])\\s*>", "\n").split("\n").toList)
@@ -54,24 +55,35 @@ object PublicCompany {
       val start = blocks.indexWhere(_.matches("(?i)" + heading))
       Option.when(start >= 0)(blocks.drop(start).mkString(" ").take(length))
     }
+    def certifications(value: String): Option[String] = {
+      val found = "31\\.[12]\\s+[A-Z][A-Za-z .’'-]{3,70},\\s+[^;]{5,180}?,\\s+Certification pursuant[^.]{0,150}".r.findAllIn(value).toList.distinct
+      Option.when(found.nonEmpty)(found.mkString("\n"))
+    }
+    def dated(index: Int, excerpt: String): String =
+      recent.get("reportDate").flatMap(_.asVector.lift(index)).fold("")(date => s"Reporting date: ${date.asString}. ") + excerpt
+    val quarterIndex = recent("form").asVector.indexWhere(_.asString == "10-Q")
+    val currentOfficers = Option.when(quarterIndex >= 0 && (annual < 0 || quarterIndex < annual)) {
+      val url = filingUrl(quarterIndex)
+      val html = read(url)
+      url -> OfficerSection.find(html).orElse(certifications(OfficerSection.plain(html))).map(dated(quarterIndex, _))
+    }.filter(_._2.nonEmpty)
     val annualOfficers = document.flatMap(OfficerSection.find)
     val proxyIndex = recent("form").asVector.indexWhere(_.asString == "DEF 14A")
-    val proxy = Option.when(annualOfficers.isEmpty && proxyIndex >= 0) {
+    val proxy = Option.when(currentOfficers.isEmpty && annualOfficers.isEmpty && proxyIndex >= 0) {
       val accession = recent("accessionNumber").asVector(proxyIndex).asString.replace("-", "")
       val filename = recent("primaryDocument").asVector(proxyIndex).asString
       require(accession.matches("[0-9]{18}") && filename.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]*"), "Invalid public proxy location")
       val url = s"https://www.sec.gov/Archives/edgar/data/$cik/$accession/$filename"
-      url -> OfficerSection.find(read(url))
+      url -> OfficerSection.find(read(url)).map(dated(proxyIndex, _))
     }.filter(_._2.nonEmpty)
-    val officers = annualOfficers.orElse(proxy.flatMap(_._2)).orElse {
-      val certifications = "31\\.[12]\\s+[A-Z][A-Za-z .’'-]{3,70},\\s+[^;]{5,180}?,\\s+Certification pursuant[^.]{0,150}".r.findAllIn(text).toList.distinct
-      Option.when(certifications.nonEmpty)(certifications.mkString("\n"))
-    }
+    val officers = currentOfficers.flatMap(_._2).orElse(annualOfficers.map(dated(annual, _)))
+      .orElse(proxy.flatMap(_._2)).orElse(certifications(text).map(dated(annual, _)))
     val excerpts = List(
       PublicNarratives.Industry -> section("Item\\s+1\\.?\\s+Business", 20000),
       PublicNarratives.Financial -> section("Item\\s+7\\.?\\s+Management[’']s Discussion and Analysis of Financial Condition and Results of Operations\\.?", 30000),
       PublicNarratives.Risks -> section("Item\\s+1A\\.?\\s+Risk Factors", 40000)
     ).flatMap((title, text) => text.map(title -> _)).toMap
-    PublicCompany(name, industry, officers, filing.getOrElse(f"https://data.sec.gov/submissions/CIK$cik%010d.json"), excerpts, proxy.map(_._1))
+    PublicCompany(name, industry, officers, filing.getOrElse(f"https://data.sec.gov/submissions/CIK$cik%010d.json"), excerpts,
+      currentOfficers.map(_._1).orElse(proxy.map(_._1)))
   }
 }

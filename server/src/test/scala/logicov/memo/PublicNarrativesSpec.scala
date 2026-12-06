@@ -83,4 +83,16 @@ class PublicNarrativesSpec extends AnyFlatSpec with Matchers {
     company.excerpts(PublicNarratives.Risks) should startWith("Item 1A. Risk Factors Disclosed commodity exposure.")
     company.excerpts(PublicNarratives.Financial) should include("Disclosed financial trends.")
   }
+
+  it should "prefer newer certified officers over older annual appointments" in {
+    val data = JsonParser("""{"cik":"123","name":"Public Example","sicDescription":"Energy","filings":{"recent":{"form":["10-Q","10-K"],"reportDate":["2026-09-30","2025-12-31"],"accessionNumber":["0000000123-26-000002","0000000123-26-000001"],"primaryDocument":["quarter.htm","annual.htm"]}}}""")
+    val company = PublicCompany.fromSubmissions(data, 123L, url => {
+      val name = if (url.endsWith("quarter.htm")) "Current Example" else "Previous Example"
+      s"31.1 $name, President and Chief Executive Officer, Certification pursuant to Section 302."
+    })
+    company.officers.getOrElse("") should include("Current Example")
+    company.officers.getOrElse("") should include("2026-09-30")
+    company.officers.getOrElse("") should not include "Previous Example"
+    company.leadershipSource.getOrElse("") should endWith("quarter.htm")
+  }
 }

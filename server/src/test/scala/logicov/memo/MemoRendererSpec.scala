@@ -40,4 +40,11 @@ class MemoRendererSpec extends AnyFlatSpec with Matchers {
     html should not include "<img"
   }
 
+  it should "remove emphasis markers from narrative list items" in {
+    val context = MemoContext.build(CreditAnalysis.run(SampleDeals.occidental), LocalDate.of(2026, 10, 26), "review")
+    val html = MemoRenderer.render(template, context.copy(narratives = Map("0.0" -> NarrativeText("* **Commodity prices.** Disclosed exposure.", Nil))))
+    html should include("<li>Commodity prices. Disclosed exposure.</li>")
+    html should not include "**Commodity"
+  }
+
 }

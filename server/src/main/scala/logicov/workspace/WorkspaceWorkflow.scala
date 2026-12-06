@@ -229,8 +229,8 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
     val enriched = PublicRecordEvidence.enrich(store, session.tenantId, retained, PublicRecordEvidence.periods(record))
     store.change(session.tenantId, id, request.revision) { before =>
       editable(before)
-      revised(before.copy(record = Some(enriched), events = event(before, session, "Filing details refreshed",
-        "Retained filing ratings, officers, facility disclosure and interim periods refreshed; analyst decisions preserved")))
+      revised(before.copy(record = Some(enriched), generatedNarratives = Map.empty, events = event(before, session, "Filing details refreshed",
+        "Retained filing details refreshed and public drafts cleared for regeneration; analyst decisions and authored text preserved")))
     }
   }
 

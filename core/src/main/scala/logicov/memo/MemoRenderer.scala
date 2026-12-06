@@ -71,7 +71,7 @@ object MemoRenderer {
         val (intro, items) = lines.span(line => !bullet(line))
         if (items.nonEmpty && items.forall(bullet)) {
           val lead = if (intro.isEmpty) "" else s"<p>${escape(intro.mkString(" "))}</p>"
-          lead + items.map(line => s"<li>${escape(line.drop(2))}</li>").mkString("<ul>", "", "</ul>")
+          lead + items.map(line => s"<li>${escape(line.drop(2)).replace("**", "")}</li>").mkString("<ul>", "", "</ul>")
         } else s"<p>${escape(p.trim).replace("**", "")}</p>"
       }.mkString
     val warning = if (narrative.unverified.isEmpty) "" else

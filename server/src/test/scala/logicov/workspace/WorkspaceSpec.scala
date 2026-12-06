@@ -406,6 +406,12 @@ class WorkspaceSpec extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
     edited.generatedNarratives should be(evidence.filter((_, text) => text.basis == NarrativeBasis.PublicEvidence))
     edited.narratives("Executive Summary") should be("Updated {{borrower}} assessment")
     intercept[IllegalArgumentException](workflow.submit(user, edited.id, SubmissionRequest(edited.revision, CreditRecommendation.Approve, "Review was invalidated")))
+    val publicFile = store.change(user.tenantId, edited.id, edited.revision)(_.copy(
+      publicIssuer = Some(PublicIssuer(SampleDeals.kinderMorgan.cik, "KMI", "Kinder Morgan", "4922", "1231"))))
+    val refreshed = workflow.refreshPublicEvidence(user, publicFile.id, DealActionRequest(publicFile.revision))
+    refreshed.generatedNarratives should be(empty)
+    refreshed.narratives should be(edited.narratives)
+    refreshed.recommendation should be(edited.recommendation)
   }
 
 }
