@@ -57,7 +57,7 @@ object MemoContext {
       "facility.amount" -> Format.billions(profile.commitment.value),
       "facility.kind" -> facility.kind,
       "facility.summary" -> (s"${Format.billions(profile.commitment.value)} ${facility.kind} to ${facility.maturity.value}" +
-        profile.hold.fold("")(v => s"; bank Hold $${Format.decimal(v.value).stripSuffix(".00")} million")),
+        profile.hold.fold("")(v => s"; bank Hold $$${Format.decimal(v.value).stripSuffix(".00")} million")),
       "facility.action" -> facility.action.label,
       "facility.recommendation" -> {
         val subject = s"${Format.billions(profile.commitment.value)} ${facility.kind} to ${facility.maturity.value}"
