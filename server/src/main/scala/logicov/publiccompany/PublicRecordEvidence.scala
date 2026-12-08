@@ -17,21 +17,24 @@ object PublicRecordEvidence {
       val (_, bytes) = store.file(tenant, deal.id, document.id)
       JsonParser(new String(bytes, StandardCharsets.UTF_8))("filings").asVector.toList
     }
-    val names = manifest.filter(f => Set("10-K", "10-K/A", "10-Q", "10-Q/A").contains(f("form").asString))
-      .sortBy(_("accession").asString).reverse.map(_("name").asString)
-    val documents = names.flatMap(name => deal.documents.find(_.name == name)).map { document =>
+    val filings = manifest.filter(f => Set("10-K", "10-K/A", "10-Q", "10-Q/A").contains(f("form").asString))
+      .sortBy(_("accession").asString).reverse
+    val documents = filings.flatMap(filing => deal.documents.find(_.name == filing("name").asString).map(_ -> filing)).map { (document, filing) =>
       val (_, bytes) = store.file(tenant, deal.id, document.id)
-      document -> new String(bytes, StandardCharsets.UTF_8)
+      (document, filing, bytes)
     }
-    documents.foldLeft(record) { case (current, (document, html)) =>
+    val enriched = documents.foldLeft(record) { case (current, (document, filing, bytes)) =>
+      val html = new String(bytes, StandardCharsets.UTF_8)
+      val grid = PublicFinancials.supplement(current.grid, document.name, filing("form").asString, filing("accession").asString, bytes)
       val foundRatings = ratings(document, html)
       val foundOfficers = officers(document, html)
-      current.copy(profile = current.profile.copy(agencyRatings = current.profile.agencyRatings ++
+      current.copy(grid = grid, profile = current.profile.copy(agencyRatings = current.profile.agencyRatings ++
         foundRatings.filterNot(r => current.profile.agencyRatings.exists(_.house == r.house))),
         officers = if (current.officers.nonEmpty) current.officers else foundOfficers,
         callFacts = terms(document, html, current) ++ current.callFacts,
         contextDocuments = current.contextDocuments ++ List(ContextDocument(document.name, excerpts(html))))
     }
+    periods(enriched)
   }
 
   def ratings(document: WorkspaceDocument, html: String): List[AgencyRating] = {

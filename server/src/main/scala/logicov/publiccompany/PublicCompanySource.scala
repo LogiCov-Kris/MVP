@@ -61,6 +61,9 @@ class PublicCompanySource(client: EdgarClient) {
       ("sec-submissions.json", "application/json", JsonFormatter.Compact(submissions).getBytes("UTF-8")),
       ("sec-source-manifest.json", "application/json", JsonFormatter.Default(manifest).getBytes("UTF-8"))) ++ documents.map(d => (d._1, d._2, d._3))
     require(sources.map(_._3.length.toLong).sum <= 200L * 1024 * 1024, "SEC source package exceeds the 200 MB limit")
-    PublicSnapshot(company, grid, sources)
+    val supplemented = documents.sortBy(_._4("accession").asString).reverse.foldLeft(grid) { case (current, (name, _, bytes, filing)) =>
+      PublicFinancials.supplement(current, name, filing("form").asString, filing("accession").asString, bytes)
+    }
+    PublicSnapshot(company, supplemented, sources)
   }
 }

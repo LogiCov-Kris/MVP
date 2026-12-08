@@ -1,13 +1,26 @@
 package logicov.publiccompany
 
 import fabric.Json
-import logicov.edgar.CompanyFacts
+import logicov.edgar.{CompanyFacts, DebtBalances, XbrlInstance}
 import logicov.grid.{GoldenGrid, GridBuilder, Period}
+import logicov.source.Source
 
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 object PublicFinancials {
+  def supplement(grid: GoldenGrid, name: String, form: String, accession: String, bytes: Array[Byte]): GoldenGrid = {
+    val html = new String(bytes, StandardCharsets.UTF_8)
+    if (!html.contains("http://www.xbrl.org/2013/inlineXBRL")) grid
+    else {
+      val hash = MessageDigest.getInstance("SHA-256").digest(bytes).map(b => f"${b & 0xff}%02x").mkString
+      DebtBalances.supplement(grid, XbrlInstance.parseInline(form, accession, bytes),
+        detail => Source.Upload(name, hash, "Debt note and current financing reconciliation", detail))
+    }
+  }
+
   def grid(raw: Json, annualEnd: LocalDate): GoldenGrid = {
     require(raw("facts").get("us-gaap").nonEmpty, "This issuer does not supply supported US GAAP facts. A reviewed statement import is required.")
     val facts = CompanyFacts.parse(raw)

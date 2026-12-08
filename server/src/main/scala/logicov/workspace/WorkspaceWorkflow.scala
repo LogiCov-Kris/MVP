@@ -216,7 +216,7 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
       val record = built.copy(profile = built.profile.copy(
         largestShare = concentration.fold(built.profile.largestShare)(s => Sourced(request.largestShare, s)),
         priceLinkedShare = linked.fold(built.profile.priceLinkedShare)(s => Sourced(request.priceLinkedShare, s))))
-      revised(before.copy(stopReviews = before.stopReviews.filter(_.status == ReviewStatus.Stop), record = Some(record),
+      revised(before.copy(stopReviews = before.stopReviews.filter(_.status == ReviewStatus.Stop), grid = record.grid, record = Some(record),
         recommendation = request.recommendation, recommendationBasis = request.recommendationBasis,
         events = event(before, session, "Credit profile added", JsonFormatter.Compact(request.json))))
     }
@@ -225,12 +225,13 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
   def refreshPublicEvidence(session: SessionView, id: String, request: DealActionRequest): WorkspaceDeal = {
     val retained = store.get(session.tenantId, id)
     require(retained.publicIssuer.nonEmpty, "This action requires a public-company file")
+    if (retained.revision != request.revision) throw new WorkspaceConflict("This deal changed. Reload it before refreshing.")
     val record = retained.record.getOrElse(throw new IllegalArgumentException("Build the credit profile first"))
     val enriched = PublicRecordEvidence.enrich(store, session.tenantId, retained, PublicRecordEvidence.periods(record))
     store.change(session.tenantId, id, request.revision) { before =>
       editable(before)
-      revised(before.copy(record = Some(enriched), generatedNarratives = Map.empty, events = event(before, session, "Filing details refreshed",
-        "Retained filing details refreshed and public drafts cleared for regeneration; analyst decisions and authored text preserved")))
+      revised(before.copy(grid = enriched.grid, record = Some(enriched), generatedNarratives = Map.empty, events = event(before, session, "Filing details refreshed",
+        s"Retained filing details refreshed; ${enriched.grid.values.size - before.grid.values.size} missing financial values added with source reconciliation; public drafts cleared for regeneration; analyst decisions and authored text preserved")))
     }
   }
 

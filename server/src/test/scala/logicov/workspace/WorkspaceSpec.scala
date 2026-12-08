@@ -6,7 +6,8 @@ import logicov.memo.{NarrativeBasis, NarrativeText}
 import logicov.config.DBConfig
 import logicov.analysis.SampleDeals
 import logicov.db.ManagedConnections
-import logicov.grid.{GridCorrection, LineItem, Period}
+import logicov.grid.{GridCorrection, GridValue, LineItem, Period}
+import logicov.source.Source
 import logicov.ingest.{AmountUnit, ImportColumn, ImportOptions, ImportRequest}
 import logicov.model.SessionView
 import logicov.publiccompany.{PublicIntake, PublicIntakeRequest, PublicIssuer, PublicSnapshot}
@@ -370,6 +371,43 @@ class WorkspaceSpec extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
       reads.get(30, TimeUnit.SECONDS)
       migrations.get(30, TimeUnit.SECONDS)
     } finally executor.shutdownNow()
+  }
+
+  it should "refresh reconciled debt in both saved grids while preserving decisions and requiring renewed approval" in {
+    assume(enabled)
+    val user = session()
+    val period = Period.balance("2026-09-30", LocalDate.of(2026, 9, 30))
+    val reference = SampleDeals.kinderMorgan
+    val grid = reference.grid.copy(values = reference.grid.values ++ List(
+      GridValue(LineItem.LongTermDebtCarrying, period, BigDecimal(4632), Source.Filing("Balance sheet")),
+      GridValue(LineItem.Cash, period, BigDecimal(100), Source.Filing("Synthetic cash")),
+      GridValue(LineItem.TotalEquity, period, BigDecimal(19500), Source.Filing("Balance sheet"))))
+    val created = workflow.create(user, CreateDealRequest("Synthetic debt refresh", record = Some(reference.copy(grid = grid))))
+    val stream = getClass.getResourceAsStream("/edgar/debt-reconciliation.htm")
+    val bytes = try stream.readAllBytes() finally stream.close()
+    val filing = workflow.document("sec-debt.htm", "text/html", bytes)
+    val manifestBytes = """{"filings":[{"name":"sec-debt.htm","form":"10-Q","accession":"0000895126-26-000068"}]}""".getBytes("UTF-8")
+    val manifest = workflow.document("sec-source-manifest.json", "application/json", manifestBytes)
+    val retained = store.change(user.tenantId, created.id, created.revision, List(filing.id -> bytes, manifest.id -> manifestBytes)) { before =>
+      before.copy(documents = before.documents ++ List(filing, manifest), publicIssuer = Some(PublicIssuer(895126, "EXE", "Synthetic debt refresh", "1311", "1231")),
+        recommendation = CreditRecommendation.Conditional, recommendationBasis = "Synthetic retained decision",
+        narratives = Map("Executive Summary" -> "Authored text stays unchanged."))
+    }
+    val refreshed = workflow.refreshPublicEvidence(user, retained.id, DealActionRequest(retained.revision))
+    refreshed.grid(LineItem.CurrentDebt, period) should be(BigDecimal(86))
+    refreshed.grid(LineItem.DebtPrincipal, period) should be(BigDecimal(4774))
+    refreshed.record.map(_.grid) should be(Some(refreshed.grid))
+    refreshed.record.map(_.periods.latest) should be(Some(period))
+    refreshed.narratives should be(retained.narratives)
+    refreshed.recommendation should be(retained.recommendation)
+    refreshed.recommendationBasis should be(retained.recommendationBasis)
+    refreshed.record.map(_.profile) should be(retained.record.map(_.profile))
+    refreshed.approval should be(None)
+    refreshed.stage should be(DealStage.Review)
+    refreshed.events.last.detail should include("2 missing financial values added")
+    intercept[WorkspaceConflict](workflow.refreshPublicEvidence(user, retained.id, DealActionRequest(retained.revision)))
+    val repeated = workflow.refreshPublicEvidence(user, refreshed.id, DealActionRequest(refreshed.revision))
+    repeated.grid should be(refreshed.grid)
   }
 
   it should "enforce section review and invalidate submission eligibility on edits" in {

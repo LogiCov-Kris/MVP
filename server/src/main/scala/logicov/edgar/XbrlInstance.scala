@@ -50,7 +50,9 @@ object XbrlInstance {
     val facts = descendants(root, inline, "nonFraction").flatMap { e =>
       val content = e.getTextContent.trim.replace(",", "").replace(" ", "").replace("\u00a0", "")
       val format = localName(e.getAttribute("format"))
-      val number = if (Set("", "num-dot-decimal", "numdotdecimal").contains(format) && content.matches("-?[0-9]+(?:\\.[0-9]+)?")) Some(BigDecimal(content)) else None
+      val number = if (Set("true", "1").contains(e.getAttributeNS("http://www.w3.org/2001/XMLSchema-instance", "nil"))) None
+        else if (Set("fixed-zero", "zerodash").contains(format)) Some(BigDecimal(0))
+        else if (Set("", "num-dot-decimal", "numdotdecimal").contains(format) && content.matches("-?[0-9]+(?:\\.[0-9]+)?")) Some(BigDecimal(content)) else None
       for {
         (start, end, dimensions) <- contexts.get(e.getAttribute("contextRef"))
         amount <- number
