@@ -7,7 +7,9 @@ import everyui.theme.Theme
 import fabric.io.JsonParser
 import fabric.rw.*
 import logicov.analysis.{CovenantKind, CreditAnalysis, StressScenario}
+import logicov.deal.DealRecord
 import logicov.grid.{GridCorrection, LineItem}
+import logicov.memo.Format
 import logicov.rating.Support
 import logicov.source.Sourced
 import logicov.workspace.*
@@ -24,6 +26,7 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
   private var dirty = false
   private var memoScroll = 0.0
   private var editingProfile = false
+  private var editingJudgments = false
   private var underwritingSave = Option.empty[(() => Unit) => Unit]
   private var syndicatePanel = Option.empty[SyndicatePanel]
   private var creditPanel = Option.empty[CreditSetupPanel]
@@ -36,13 +39,18 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
   private val content = Column(18.0)()
   private val status = TextView.bound(message(), 13.0, Theme.danger())
   status.size.width := width()
-  status.color := (if (saved()) WorkspaceStyle.Teal else Theme.danger())
+  status.color := (if (busy()) Theme.muted() else if (saved()) WorkspaceStyle.Teal else Theme.danger())
   status.node.el.setAttribute("role", "status")
+  status.node.el.setAttribute("aria-live", "polite")
+  status.node.el.setAttribute("id", "deal-feedback")
   status.node.el.setAttribute("tabindex", "-1")
-  message.attach { value => if (value.nonEmpty) dom.window.setTimeout(() => {
-    status.node.el.scrollIntoView()
-    status.node.el.asInstanceOf[dom.html.Element].focus()
-  }, 50) }
+  private def focusMessage(): Unit = {
+    dom.window.setTimeout(() => {
+      status.node.el.scrollIntoView()
+      status.node.el.asInstanceOf[dom.html.Element].focus()
+    }, 50)
+  }
+  message.attach { value => if (value.nonEmpty) focusMessage() }
   private val heading = WorkspaceStyle.text(deal.title, 28.0, bold = true)
   heading.size.width := width()
   heading.whiteSpace @= WhiteSpace.Normal
@@ -71,7 +79,9 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
   def leave(after: () => Unit): Unit = creditPanel match {
     case Some(panel) if !busy() => panel.flush(() => { dirty = false; message @= ""; after() })
     case None if !processing && dirty && underwritingSave.nonEmpty => underwritingSave.foreach(_(after))
-    case _ => if (canLeave) after()
+    case _ =>
+      if (processing) { saved @= false; message @= "A save is still in progress. Your entries are retained; please wait for it to finish before changing sections." }
+      else if (canLeave) after()
   }
   private def editable: Boolean = !Set(DealStage.Generating, DealStage.Importing, DealStage.ImportFailed).contains(deal.stage)
   private def field(label: String, value: String = ""): TextInput = {
@@ -100,7 +110,7 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
   private def save[A: RW](route: String, value: A, after: () => Unit = () => ()): Unit = {
     busy @= true
     saved @= false
-    message @= ""
+    message @= "Saving changes..."
     ApiClient.action(deal.id, route, value) {
       case Right(updated) => busy @= false; dirty = false; deal = updated; saved @= true; message @= "Changes saved."; render(); after()
       case Left(error) => busy @= false; message @= error
@@ -140,16 +150,7 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
     content.children @= (if (Set(DealStage.Importing, DealStage.ImportFailed).contains(deal.stage)) importProgress() else tab match {
       case "Overview" => overview()
       case "Financials" => financials()
-      case "Underwriting" =>
-        val roles = new SyndicatePanel(width, deal)
-        syndicatePanel = Some(roles)
-        val expanded = Var(false)
-        val toggle = WorkspaceStyle.button("Bank role and closing controls", () => expanded @= !expanded())
-        toggle.node.el.setAttribute("aria-expanded", "false")
-        expanded.attach(v => toggle.node.el.setAttribute("aria-expanded", v.toString))
-        val roleControls = Column(12.0)()
-        roleControls.children := Vector(toggle) ++ (if (expanded()) Vector(roles) else Vector.empty)
-        Vector(roleControls) ++ judgments()
+      case "Underwriting" => judgments()
       case "Memo" => memo()
       case "Syndicate" =>
         val panel = new SyndicatePanel(width, deal)
@@ -233,7 +234,7 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
       extraction, new MissingFinancialPanel(width, deal, () => busy(), r => save("financial-values", r), error => message @= error), identity) ++ issues
   }
 
-  private def judgments(): Vector[Component] = (if (editingProfile) None else deal.record) match {
+  private def judgments(): Vector[Component] = deal.record.filter(_ => !editingProfile) match {
     case None =>
       val panel = new CreditSetupPanel(width, deal, () => busy(), () => dirty = true,
         request => { editingProfile = false; tab = "Memo"; save("profile", request) }, request => save("documents", request), error => message @= error,
@@ -241,6 +242,7 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
       creditPanel = Some(panel)
       Vector(panel)
     case Some(record) =>
+      if (!editingJudgments) return underwritingSummary(record)
       val analysis = CreditAnalysis.run(record)
       val covenantLabel = record.profile.covenant.kind match {
         case CovenantKind.MaxNetLeverage => "Maximum net leverage"
@@ -264,9 +266,28 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
       def saveUnderwriting(scenarios: List[StressScenario], after: () => Unit): Unit = {
         val selected = Support.values(support.selected())
         val decision = CreditRecommendation.values(recommendation.selected())
-        if (decision != CreditRecommendation.Pending && rationale.value().trim.isEmpty) message @= "Explain the credit recommendation before saving."
+        saved @= false
+        def invalid(input: TextInput, detail: String): Unit = {
+          message @= detail + " Your entries are still here. Correct the highlighted field to save and continue."
+          val element = input.node.el.querySelector("input").asInstanceOf[dom.html.Input]
+          element.setAttribute("aria-invalid", "true")
+          element.setAttribute("aria-describedby", "deal-feedback")
+          element.style.outline = "2px solid #b91c1c"
+          focusMessage()
+        }
+        List(concentration, linked, rationale).foreach { input =>
+          val element = input.node.el.querySelector("input").asInstanceOf[dom.html.Input]
+          element.removeAttribute("aria-invalid")
+          element.removeAttribute("aria-describedby")
+          element.style.outline = ""
+        }
+        if (decision != CreditRecommendation.Pending && rationale.value().trim.isEmpty) invalid(rationale, "Explain the credit recommendation before saving.")
         else Try((BigDecimal(concentration.value()) / 100, BigDecimal(linked.value()) / 100)).toOption match {
-          case None => message @= "Enter valid concentration percentages."
+          case None =>
+            val input = if (Try(BigDecimal(concentration.value())).isFailure) concentration else linked
+            invalid(input, s"${if (input == concentration) "Largest concentration" else "Commodity-price-linked share"}: enter a percentage from 0 to 100.")
+          case Some((largest, _)) if largest < 0 || largest > 1 => invalid(concentration, "Largest concentration must be between 0% and 100%.")
+          case Some((_, priceLinked)) if priceLinked < 0 || priceLinked > 1 => invalid(linked, "Commodity-price-linked share must be between 0% and 100%.")
           case Some((largest, priceLinked)) =>
             val above = customer.selected() == 1
             val note = Option(reason.value().trim).filter(_.nonEmpty).getOrElse("Underwriting inputs confirmed")
@@ -278,7 +299,8 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
         }
       }
       underwritingSave = Some(after => saveUnderwriting(record.inputs.stressScenarios, after))
-      Vector(WorkspaceStyle.card(width, WorkspaceStyle.text("Credit analysis", 20.0, bold = true),
+      Vector(WorkspaceStyle.button("Return to underwriting summary", () => leave(() => { editingJudgments = false; render() })),
+        WorkspaceStyle.card(width, WorkspaceStyle.text("Credit analysis", 20.0, bold = true),
         WorkspaceStyle.paragraph(s"Final risk rating: ${analysis.rating.grade.label} (Calculated: ${analysis.rating.machineGrade.label})\nNet leverage: ${analysis.ratios.netLeverage.setScale(2, BigDecimal.RoundingMode.HALF_UP)}x\nEBITDA: ${analysis.ratios.ebitda} million\nActual covenant: $covenantLabel\nCovenant result: ${covenantValue(analysis.covenant.actual)} against ${covenantValue(analysis.covenant.threshold)}", inner, muted = false),
         WorkspaceStyle.button("Edit facility, Hold and earnings basis", () => leave(() => { editingProfile = true; render() })),
         WorkspaceStyle.button("Bank role and syndicate", () => leave(() => { tab = "Syndicate"; render() }))),
@@ -308,6 +330,44 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
           leave(() => save("public-evidence", DealActionRequest(deal.revision)))
         }) else Vector.empty)
 
+  }
+
+  private def underwritingSummary(record: DealRecord): Vector[Component] = {
+    val analysis = CreditAnalysis.run(record)
+    val profile = record.profile
+    val covenant = profile.covenant.kind match {
+      case CovenantKind.MaxNetLeverage => s"Maximum net leverage: ${Format.multiple(profile.covenant.threshold.value)}"
+      case CovenantKind.MaxDebtToCapitalization => s"Maximum debt to capitalization: ${Format.percent(profile.covenant.threshold.value)}"
+    }
+    val result = profile.covenant.kind match {
+      case CovenantKind.MaxNetLeverage => Format.multiple(analysis.covenant.actual)
+      case CovenantKind.MaxDebtToCapitalization => Format.percent(analysis.covenant.actual)
+    }
+    val terms = List("Facility" -> profile.facility.kind, "Action" -> profile.facility.action.label,
+      "Administrative agent / lender" -> profile.facility.agent.value, "Maturity" -> profile.facility.maturity.value,
+      "Facility commitment (USD millions)" -> Format.millions(profile.commitment.value),
+      "Bank Hold (USD millions)" -> profile.hold.fold("Not entered")(v => Format.millions(v.value)),
+      "Available (USD millions)" -> Format.millions(profile.availability.value),
+      "Covenant" -> covenant, "Calculated result" -> result, "Balance-sheet date" -> Format.date(record.periods.latest.end))
+    Vector(WorkspaceStyle.card(width, WorkspaceStyle.text("Underwriting summary", 22.0, bold = true),
+      WorkspaceStyle.paragraph(record.inputs.ratingReview.fold("The saved financials and credit terms are available for memo review. No additional input is required on this screen. Open an editor only to change terms, add a proposed structure, or record a judgment.")(
+        review => s"The memo is available to review. Before input approval, open the risk editor to review the existing rating override: $review"), inner),
+      WorkspaceStyle.button("Continue to memo review", () => leave(() => { tab = "Memo"; render() }), primary = true)),
+      WorkspaceStyle.card(width, WorkspaceStyle.text("Loan Structure and Pricing", 18.0, bold = true), new TermsTablePanel(inner, terms),
+        WorkspaceStyle.paragraph("These are the saved terms and selections. Source disclosures and analyst changes remain in the audit trail.", inner, 12.0),
+        WorkspaceStyle.button("Edit facility, Hold and earnings basis", () => { editingProfile = true; render() }),
+        WorkspaceStyle.button("Bank role and syndicate", () => { tab = "Syndicate"; render() })),
+      WorkspaceStyle.card(width, WorkspaceStyle.text("Key Risk Factors and Mitigants", 18.0, bold = true),
+        new TermsTablePanel(inner, List("Risk rating" -> analysis.rating.grade.label,
+          "Largest concentration" -> Format.percent(profile.largestShare.value), "Concentration basis" -> profile.concentrationBasis,
+          "Commodity-price-linked share" -> Format.percent(profile.priceLinkedShare.value),
+          "Ownership support" -> profile.support.label, "Support basis" -> record.inputs.supportBasis,
+          "Credit recommendation" -> deal.recommendation.label)),
+        WorkspaceStyle.paragraph("The memo includes the risk analysis and standard sensitivities. Changes here are optional and require renewed input approval.", inner, 12.0),
+        WorkspaceStyle.button("Edit risk inputs, recommendation and sensitivities", () => { editingJudgments = true; render() }))) ++
+      (if (deal.publicIssuer.nonEmpty) Vector(action("Refresh retained filing details") {
+        save("public-evidence", DealActionRequest(deal.revision))
+      }) else Vector.empty)
   }
 
   private def requiredChecks(): Component = {
