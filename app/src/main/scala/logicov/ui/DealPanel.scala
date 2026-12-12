@@ -181,9 +181,10 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
     }
     Vector(
       WorkspaceStyle.card(width, WorkspaceStyle.text("Your review at a glance", 20.0, bold = true),
-        WorkspaceStyle.paragraph("Work through the financials, document your judgment, then approve the inputs for your memo. You can revisit any section before approval.", inner)),
+        WorkspaceStyle.paragraph(if (deal.record.nonEmpty) "Review the financials, then approve the inputs and prepare your memo. Underwriting is available for optional changes to the saved terms and judgments."
+          else "Work through the financials, document your judgment, then approve the inputs for your memo. You can revisit any section before approval.", inner)),
       step("1. Financials and sources", s"${deal.grid.values.size} cited values · $unresolved extraction issues awaiting review. Inspect source evidence and record corrections here.", "Financials", "Review financials"),
-      step("2. Credit judgment", if (deal.record.isEmpty) "Complete the credit profile before generating a full credit memo." else "Review the credit profile, risk rating, recommendation and sensitivity assumptions.", "Underwriting", "Review judgments"),
+      step(if (deal.record.isEmpty) "2. Credit judgment" else "Underwriting changes (optional)", if (deal.record.isEmpty) "Complete the credit profile before generating a full credit memo." else "Inspect saved facility terms and judgments, or open an editor when changes are needed.", "Underwriting", "Review judgments"),
       step("3. Approval and memo", "Review any remaining blockers, approve the financial inputs, then generate your draft. Bank-side screening is handled outside this underwriting workflow.", "Memo", "Review and prepare memo"),
       step("Review history", "See saved changes, evidence and approvals for this deal.", "History", "View history"))
   }
@@ -229,7 +230,8 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
     Vector(WorkspaceStyle.card(width, WorkspaceStyle.text("Financial statements", 20.0, bold = true),
       WorkspaceStyle.paragraph("USD millions. Periods appear side by side within each statement. Select an amount to inspect its source or record a correction. Scroll a table horizontally to see additional periods. Missing values are not treated as zero.", inner),
       statements), detail,
-      WorkspaceStyle.button("Continue to credit review", () => leave(() => { tab = "Underwriting"; render() }), primary = true),
+      WorkspaceStyle.button(if (deal.record.nonEmpty) "Continue to memo review" else "Continue to credit review",
+        () => leave(() => { tab = if (deal.record.nonEmpty) "Memo" else "Underwriting"; render() }), primary = true),
       WorkspaceStyle.card(width, (Vector(WorkspaceStyle.text("Source documents", 18.0, bold = true)) ++ sources)*),
       extraction, new MissingFinancialPanel(width, deal, () => busy(), r => save("financial-values", r), error => message @= error), identity) ++ issues
   }
