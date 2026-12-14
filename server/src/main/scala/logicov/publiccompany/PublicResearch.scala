@@ -64,7 +64,7 @@ object PublicResearch {
           require(acc.matches("[0-9]{10}-[0-9]{2}-[0-9]{6}") && primary.matches("[A-Za-z0-9_.-]+"), "Invalid peer filing path")
           val url = s"https://www.sec.gov/Archives/edgar/data/$cik/${acc.replace("-", "")}/$primary"
           val html = read(url)
-          PublicRecordEvidence.ratings(WorkspaceDocument("", s"peer-$ticker-$primary", "text/html", hash(html.getBytes(StandardCharsets.UTF_8)), html.length, ""), html)
+          PublicRecordEvidence.ratings(WorkspaceDocument("", filename(url), "text/html", hash(html.getBytes(StandardCharsets.UTF_8)), html.getBytes(StandardCharsets.UTF_8).length, ""), html)
         }
         Some(Peer(ticker, cik, grid, "Not extracted", disclosedRatings = ratings))
       }
