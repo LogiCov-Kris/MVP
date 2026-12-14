@@ -20,5 +20,5 @@ object NarrativeCheck {
     (inMillions + value).map(_.bigDecimal.stripTrailingZeros.toPlainString)
   }
 
-  private def isSmallInteger(figure: String): Boolean = figure.forall(_.isDigit) && figure.toInt <= 12
+  private def isSmallInteger(figure: String): Boolean = figure.forall(_.isDigit) && figure.toIntOption.exists(_ <= 12)
 }

@@ -55,7 +55,7 @@ object PublicMemoNarratives {
         val prompt = s"Section: $title\n$direction\n\nPublic evidence:\n$evidence"
         def draft(attempt: Int, correction: String = ""): Task[NarrativeText] = complete(Instructions, prompt + correction).flatMap { response =>
           val text = response.trim.replace("—", "; ")
-          val errors = NarrativeCheck.unverified(text, evidence) ++
+          val errors = NarrativeCheck.unverified(text, evidence).map(figure => "Unsupported figures: " + figure) ++
             Option.when(text.isEmpty || text.length > 16000)("Empty or oversized response").toList ++
             Option.when("(?m)^\\s*(?:[-*]|[0-9]+[.)]|#{1,6})\\s+|\\*\\*".r.findFirstIn(text).nonEmpty)("Use plain paragraphs without markdown, lists or headings").toList ++
             Option.when("(?i)\\brecommend(?:s|ed|ation)?\\b|single commodity|XBRL|machine grade".r.findFirstIn(text).nonEmpty)("Unsupported decision or terminology").toList ++

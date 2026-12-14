@@ -18,7 +18,7 @@ object MemoFailure {
     val causes = Iterator.iterate(Option(cause))(_.flatMap(e => Option(e.getCause))).takeWhile(_.nonEmpty).take(8).flatten.toList
     val messages = causes.flatMap(e => Option(e.getMessage)).mkString(" ").toLowerCase
     if (messages.contains("unsupported figures") || messages.contains("unverified figures")) MemoFailure.Evidence
-    else if (messages.contains("six paired risks") || messages.contains("unsupported commodity wording") || messages.contains("empty or too long")) MemoFailure.Structure
+    else if (messages.contains("six paired risks") || messages.contains("unsupported commodity wording") || messages.contains("empty or too long") || messages.contains("public narrative validation failed")) MemoFailure.Structure
     else if (messages.contains("public sec source") || messages.contains("invalid public filing") || messages.contains("invalid public proxy")) MemoFailure.Source
     else if (messages.contains("narrative request failed") || messages.contains("returned no text") || messages.contains("narrative truncated")) MemoFailure.Provider
     else if (messages.contains("not in the model registry") || messages.contains("provider approval") || messages.contains("retention approval") || messages.contains("is not set")) MemoFailure.Configuration
