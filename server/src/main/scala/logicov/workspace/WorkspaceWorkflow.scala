@@ -49,7 +49,7 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
   private def reason(value: String): Unit = require(value.trim.nonEmpty && value.length <= 2000, "A review reason is required (up to 2000 characters)")
 
   private def editable(deal: WorkspaceDeal): Unit =
-    require(!Set(DealStage.Generating, DealStage.Importing, DealStage.ImportFailed).contains(deal.stage), "Finish or retry the active import or memo generation before editing")
+    require(!Set(DealStage.Generating, DealStage.Importing, DealStage.ImportFailed, DealStage.Researching).contains(deal.stage), "Finish or retry the active operation before editing")
 
   private def event(deal: WorkspaceDeal, session: SessionView, action: String, detail: String): List[WorkspaceEvent] =
     deal.events :+ WorkspaceEvent(now, session.email, action, detail, deal.revision + 1)
@@ -298,9 +298,9 @@ class WorkspaceWorkflow(val store: WorkspaceStore) {
     require(WorkspaceDraft.sectionTitles.contains(request.section) && request.text.length <= 20000, "Invalid narrative section")
     store.change(session.tenantId, id, request.revision) { before =>
       editable(before)
-      WorkspaceDraft.validateText(before, request.section, request.text)
-      revised(before.copy(narratives = before.narratives.updated(request.section, request.text),
-        events = event(before, session, "Narrative edited", JsonFormatter.Compact(request.json))))
+      if (!request.reset) WorkspaceDraft.validateText(before, request.section, request.text)
+      revised(before.copy(narratives = if (request.reset) before.narratives - request.section else before.narratives.updated(request.section, request.text),
+        events = event(before, session, if (request.reset) "Narrative override removed" else "Narrative edited", JsonFormatter.Compact(request.json))))
     }
   }
 

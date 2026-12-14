@@ -88,6 +88,24 @@ const { chromium } = require('playwright');
     assert.equal(updated.recommendation, 'CreditRecommendation.Pending');
     assert(updated.record.inputs.stressScenarios.some(s => s.ebitdaChange === -0.25));
     assert.equal(updated.approval, null);
+    await page.getByRole('button', { name: 'Memo', exact: true }).click();
+    await page.getByLabel('Memo recommendation', { exact: true }).selectOption({ label: 'Recommended for approval' });
+    await page.getByRole('textbox', { name: 'Memo recommendation rationale', exact: true }).fill('Cash generation and retained covenant capacity support approval');
+    const recommendationSaved = page.waitForResponse(r => r.url().endsWith('/recommendation') && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    assert.equal((await recommendationSaved).status(), 200);
+    const recommended = await (await page.request.get(base + '/api/deals/' + created.id)).json();
+    assert.equal(recommended.recommendation, 'CreditRecommendation.Approve');
+    await page.getByRole('button', { name: 'Memo', exact: true }).click();
+    assert.equal(await page.getByLabel('Memo recommendation', { exact: true }).locator('option:checked').textContent(), 'Recommended for approval');
+    await page.getByRole('button', { name: 'Syndicate', exact: true }).click();
+    await page.getByLabel('Bank role for this deal', { exact: true }).selectOption({ label: 'Lead Arranger' });
+    const roleSaved = page.waitForResponse(r => r.url().endsWith('/syndicate-create') && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    assert.equal((await roleSaved).status(), 200);
+    await page.getByRole('button', { name: 'Syndicate', exact: true }).click();
+    await page.getByText(/Lead Arranger.*Joined/).waitFor();
+
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByLabel('Review section', { exact: true }).selectOption({ label: 'Underwriting' });
     for (const field of await page.locator('input, select').all()) {

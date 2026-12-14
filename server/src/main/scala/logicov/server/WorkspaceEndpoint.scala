@@ -77,6 +77,7 @@ object WorkspaceEndpoint extends ConnectionFilter {
         case (HttpMethod.Post, List(id, "documents")) => body[DocumentRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.attach(session, id, r)))
         case (HttpMethod.Post, List(id, "profile")) => body[CreditSetupRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.setup(session, id, r)))
         case (HttpMethod.Post, List(id, "public-evidence")) => body[DealActionRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.refreshPublicEvidence(session, id, r)))
+        case (HttpMethod.Post, List(id, "public-research")) => body[PublicResearchRequest](exchange)(r => research(exchange, session, id, r))
         case (HttpMethod.Post, List(id, "profile-draft")) => body[ProfileDraftRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.saveProfileDraft(session, id, r)))
         case (HttpMethod.Post, List(id, "import-preview")) => body[ImportReviewRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.importPreview(session, id, r)))
         case (HttpMethod.Post, List(id, "import-replace")) => body[ImportReviewRequest](exchange)(r => respond(exchange)(WorkspaceService.workflow.replaceImport(session, id, r)))
@@ -112,6 +113,21 @@ object WorkspaceEndpoint extends ConnectionFilter {
 
   private def respond[A: RW](exchange: HttpExchange)(value: => A): Task[FilterResponse] =
     Task(value).flatMap(v => WebEndpoint.json(exchange, 200, v))
+
+  private def research(exchange: HttpExchange, session: SessionView, id: String, request: PublicResearchRequest): Task[FilterResponse] = Task.defer {
+    val workflow = new WorkspaceResearch(WorkspaceService.workflow)
+    if (!jobs.tryAcquire()) WebEndpoint.error(exchange, 429, "A research or memo job is running. Try again shortly.")
+    else Task(workflow.begin(session, id, request)).attempt.flatMap {
+      case Failure(error) => jobs.release(); Task.error(error)
+      case Success(claimed) =>
+        Task(workflow.complete(session, claimed, request)).unit.handleError { error => Task {
+          scribe.error("Public research failed", error)
+          try workflow.fail(session, claimed)
+          catch { case conflict: WorkspaceConflict => scribe.warn("Public research revision superseded", conflict) }
+          ()
+        }}.guarantee(Task(jobs.release()).unit).start.flatMap(_ => WebEndpoint.json(exchange, 202, claimed))
+    }
+  }
 
   private def publicJob(exchange: HttpExchange, session: SessionView)(claim: => (WorkspaceDeal, Boolean)): Task[FilterResponse] = Task.defer {
     if (!jobs.tryAcquire()) WebEndpoint.error(exchange, 429, "An import or memo is running. Try again shortly.")

@@ -24,6 +24,7 @@ object WorkspaceStyle {
     case DealStage.Failed => "Needs attention"
     case DealStage.Importing => "Importing SEC financials"
     case DealStage.ImportFailed => "Import needs attention"
+    case DealStage.Researching => "Retrieving public research"
   }
 
   def initialize(): Unit = Appearance.initialize()

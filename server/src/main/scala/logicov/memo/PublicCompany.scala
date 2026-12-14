@@ -8,16 +8,19 @@ import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.nio.charset.StandardCharsets
 import java.time.Duration
+import scala.collection.mutable
 
 case class PublicCompany private[memo](name: String, industry: String, officers: Option[String], source: String,
-                                      excerpts: Map[String, String] = Map.empty, leadershipSource: Option[String] = None)
+                                      excerpts: Map[String, String] = Map.empty, leadershipSource: Option[String] = None,
+                                      sources: List[String] = Nil)
 
 object PublicCompany {
   def load(cik: Long): PublicCompany = {
     require(cik > 0 && cik <= 9999999999L, "A public SEC issuer is required")
     val contact = sys.env.getOrElse("EDGAR_USER_AGENT", throw new IllegalStateException("Configure the SEC contact before enabling public narratives"))
     val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
-    def read(url: String): String = {
+    val cache = mutable.Map.empty[String, String]
+    def read(url: String): String = cache.getOrElseUpdate(url, {
       val request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30)).header("User-Agent", contact).build()
       val response = client.send(request, HttpResponse.BodyHandlers.ofInputStream())
       val stream = response.body()
@@ -27,14 +30,14 @@ object PublicCompany {
         require(bytes.length <= 20 * 1024 * 1024, "Public SEC source exceeds the supported size")
         new String(bytes, StandardCharsets.UTF_8)
       } finally stream.close()
-    }
+    })
     try {
       val url = f"https://data.sec.gov/submissions/CIK$cik%010d.json"
       fromSubmissions(JsonParser(read(url)), cik, read)
     } finally client.close()
   }
 
-  private[memo] def fromSubmissions(data: Json, cik: Long, read: String => String): PublicCompany = {
+  def fromSubmissions(data: Json, cik: Long, read: String => String): PublicCompany = {
     require(data("cik").asString.toLong == cik, "Public issuer identifier does not match")
     val name = data("name").asString
     val industry = data("sicDescription").asString
@@ -70,12 +73,13 @@ object PublicCompany {
     }.filter(_._2.nonEmpty)
     val annualOfficers = document.flatMap(OfficerSection.find)
     val proxyIndex = recent("form").asVector.indexWhere(_.asString == "DEF 14A")
-    val proxy = Option.when(currentOfficers.isEmpty && annualOfficers.isEmpty && proxyIndex >= 0) {
+    val proxy = Option.when(proxyIndex >= 0) {
       val accession = recent("accessionNumber").asVector(proxyIndex).asString.replace("-", "")
       val filename = recent("primaryDocument").asVector(proxyIndex).asString
       require(accession.matches("[0-9]{18}") && filename.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]*"), "Invalid public proxy location")
       val url = s"https://www.sec.gov/Archives/edgar/data/$cik/$accession/$filename"
-      url -> OfficerSection.find(read(url)).map(dated(proxyIndex, _))
+      val html = read(url)
+      url -> OfficerSection.find(html).orElse(OfficerSection.research(html)).map(dated(proxyIndex, _))
     }.filter(_._2.nonEmpty)
     val officers = currentOfficers.flatMap(_._2).orElse(annualOfficers.map(dated(annual, _)))
       .orElse(proxy.flatMap(_._2)).orElse(certifications(text).map(dated(annual, _)))
@@ -84,7 +88,26 @@ object PublicCompany {
       PublicNarratives.Financial -> section("Item\\s+7\\.?\\s+Management[’']s Discussion and Analysis of Financial Condition and Results of Operations\\.?", 30000),
       PublicNarratives.Risks -> section("Item\\s+1A\\.?\\s+Risk Factors", 40000)
     ).flatMap((title, text) => text.map(title -> _)).toMap
-    PublicCompany(name, industry, officers, filing.getOrElse(f"https://data.sec.gov/submissions/CIK$cik%010d.json"), excerpts,
-      currentOfficers.map(_._1).orElse(proxy.map(_._1)))
+    val quarterly = Option.when(quarterIndex >= 0 && (annual < 0 || quarterIndex < annual)) {
+      val url = filingUrl(quarterIndex)
+      val html = read(url)
+      val paragraphs = html.replaceAll("(?i)</(?:div|p|tr|h[1-6])\\s*>", "\n").split("\n").toList.map(OfficerSection.plain).map(_.trim).filter(_.nonEmpty)
+      val start = paragraphs.indexWhere(_.matches("(?i)Item\\s+2\\.?\\s+Management[’']s Discussion and Analysis of Financial Condition and Results of Operations\\.?"))
+      val discussion = if (start < 0) "Management discussion heading not located in the latest interim filing."
+        else paragraphs.drop(start).takeWhile(p => !p.matches("(?i)Item\\s+[34]\\..*")).mkString(" ").take(45000)
+      url -> dated(quarterIndex, discussion)
+    }
+    val appointments = recent("form").asVector.indices.filter { i =>
+      recent("form").asVector(i).asString == "8-K" &&
+        recent.get("items").exists(_.asVector(i).asString.split(",").exists(_.trim == "5.02"))
+    }.take(6).map { i =>
+      val url = filingUrl(i)
+      url -> dated(i, OfficerSection.plain(read(url)).take(24000))
+    }.toList
+    val enriched = excerpts ++ quarterly.map((url, body) => "Latest interim financial discussion" -> s"Source: $url\n$body") ++
+      proxy.flatMap((url, body) => body.map(t => "Historical leadership biographies" -> s"Source: $url\n$t\nThese roles are historical; later certifications and appointment disclosures govern current positions."))
+    val updates = appointments.zipWithIndex.map { case ((url, body), i) => s"Leadership appointment disclosure $i" -> s"Source: $url\n$body" }.toMap
+    PublicCompany(name, industry, officers, filing.getOrElse(f"https://data.sec.gov/submissions/CIK$cik%010d.json"), enriched ++ updates,
+      currentOfficers.map(_._1).orElse(proxy.map(_._1)), quarterly.map(_._1).toList ++ proxy.map(_._1).toList ++ appointments.map(_._1))
   }
 }

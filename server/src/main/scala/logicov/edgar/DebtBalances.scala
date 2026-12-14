@@ -1,12 +1,38 @@
 package logicov.edgar
 
 import logicov.grid.{GoldenGrid, GridValue, LineItem}
+import logicov.analysis.FundedDebt
+import logicov.memo.Format
 import logicov.source.Source
+
+import java.time.LocalDate
 
 object DebtBalances {
   private val Million = BigDecimal(1000000)
   private val DebtAxes = Set("LongtermDebtTypeAxis", "DebtInstrumentAxis", "CreditFacilityAxis")
   private val Amounts = Set("DebtInstrumentCarryingAmount", "LineOfCredit")
+
+  def schedule(filing: XbrlInstance, asOf: LocalDate, source: String => Source): List[FundedDebt] = {
+    val facts = filing.facts.filter(f => f.isUsd && f.start.isEmpty && f.end == asOf)
+    val instruments = facts.filter(f => Amounts.contains(f.concept) && f.dimensions.contains("DebtInstrumentAxis") &&
+      f.dimensions.keySet.subsetOf(DebtAxes)).groupBy(_.dimensions)
+    def unique(concept: String): Option[BigDecimal] = {
+      val values = facts.filter(f => f.concept == concept && f.dimensions.isEmpty).map(_.amount).distinct
+      Option.when(values.size == 1)(values.head)
+    }
+    val reconciled = for {
+      carrying <- unique("LongTermDebtNoncurrent")
+      discount <- unique("DebtInstrumentUnamortizedDiscountPremiumNet")
+      costs <- unique("UnamortizedDebtIssuanceExpense")
+    } yield instruments.nonEmpty && instruments.values.forall(_.map(_.amount).distinct.size == 1) &&
+      instruments.values.map(_.head.amount).sum - discount - costs == carrying
+    if (!reconciled.contains(true)) Nil else instruments.toList.sortBy(_._1.toString).map { (dimensions, entries) =>
+      val member = dimensions("DebtInstrumentAxis")
+      val label = filing.label(member).stripSuffix("Member").replaceAll("([a-z])([A-Z])", "$1 $2")
+      val detail = s"$label: ${Format.millions(entries.head.amount / Million)} USD millions at ${Format.date(asOf)}; instrument schedule reconciles to noncurrent debt after disclosed discounts and costs."
+      FundedDebt(label, "As disclosed in the debt instrument schedule", s"${Format.millions(entries.head.amount / Million)} at ${Format.date(asOf)}", source(detail))
+    }
+  }
 
   /** Only supplement missing cells when the instrument schedule reconciles exactly to reported noncurrent debt. */
   def supplement(grid: GoldenGrid, filing: XbrlInstance, source: String => Source): GoldenGrid = {

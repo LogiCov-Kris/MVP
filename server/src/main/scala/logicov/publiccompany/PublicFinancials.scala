@@ -16,7 +16,10 @@ object PublicFinancials {
     if (!html.contains("http://www.xbrl.org/2013/inlineXBRL")) grid
     else {
       val hash = MessageDigest.getInstance("SHA-256").digest(bytes).map(b => f"${b & 0xff}%02x").mkString
-      DebtBalances.supplement(grid, XbrlInstance.parseInline(form, accession, bytes),
+      val instance = XbrlInstance.parseInline(form, accession, bytes)
+      val detailed = GridBuilder.supplement(grid, XbrlInstance.parseInline(form, accession, bytes, standardOnly = true),
+        detail => Source.Upload(name, hash, "Statement detail", detail))
+      DebtBalances.supplement(detailed, instance,
         detail => Source.Upload(name, hash, "Debt note and current financing reconciliation", detail))
     }
   }

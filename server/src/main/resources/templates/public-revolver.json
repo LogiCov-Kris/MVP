@@ -238,6 +238,10 @@
         {
           "type": "MemoBlock.Table",
           "dataset": "stress"
+        },
+        {
+          "type": "MemoBlock.Table",
+          "dataset": "stress-repayment"
         }
       ]
     },

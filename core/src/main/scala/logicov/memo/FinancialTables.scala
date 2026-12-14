@@ -39,7 +39,10 @@ object FinancialTables {
     Map(
       "financials" -> financials,
       "income-statement" -> table("INCOME STATEMENT ($ millions)", flows, List(
-        "Revenue" -> Revenue, "Cost of revenue" -> CostOfRevenue, "Depreciation, depletion and amortization" -> Depreciation,
+        "Revenue" -> Revenue, "Cost of revenue" -> CostOfRevenue, "Production expense" -> ProductionExpense,
+        "Transportation expense" -> TransportationExpense, "Production taxes" -> ProductionTaxes,
+        "Exploration expense" -> ExplorationExpense, "General and administrative expense" -> GeneralAdministrativeExpense,
+        "Depreciation, depletion and amortization" -> Depreciation, "Total costs and expenses (reported)" -> ReportedCostsAndExpenses,
         "Operating income (loss)" -> OperatingIncome, "Interest expense" -> InterestExpense,
         "Pretax income from continuing operations" -> PretaxIncome, "Income tax expense (benefit)" -> IncomeTax,
         "Income from continuing operations" -> ContinuingIncome, "Consolidated net income" -> NetIncomeConsolidated,
@@ -47,7 +50,7 @@ object FinancialTables {
       "balance-sheet" -> table("BALANCE SHEET ($ millions)", balances, List(
         "Cash and cash equivalents" -> Cash, "Available-for-sale securities, current" -> AvailableForSaleSecurities,
         "Receivables, net" -> Receivables, "Inventories" -> Inventory, "Total current assets" -> CurrentAssets,
-        "Property, plant and equipment, net" -> PropertyPlantEquipment, "Goodwill" -> Goodwill,
+        "Property, plant and equipment, net" -> PropertyPlantEquipment, "Goodwill" -> Goodwill, "Deferred tax assets, net" -> DeferredTaxAssets,
         "Other noncurrent assets" -> OtherNoncurrentAssets, "Total assets" -> TotalAssets,
         "Accounts payable" -> AccountsPayable, "Current portion of debt" -> CurrentDebt,
         "Total current liabilities" -> CurrentLiabilities, "Long-term debt, carrying amount" -> LongTermDebtCarrying,

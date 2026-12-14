@@ -1,7 +1,7 @@
 package logicov.workspace
 
 import logicov.ai.LogiCovSigil
-import logicov.memo.{MemoBlock, MemoRenderer, NarrativeBasis, NarrativeGenerator, NarrativeText, PublicNarratives}
+import logicov.memo.{MemoBlock, MemoRenderer, NarrativeBasis, NarrativeGenerator, NarrativeText, PublicMemoNarratives, PublicPeerEvidence}
 import rapid.Task
 
 import java.nio.file.Path
@@ -22,11 +22,19 @@ object WorkspaceNarratives {
       case NarrativeMode.Disabled => Map.empty
       case NarrativeMode.ApprovedRecord => approved(deal, cache, progress).sync()
       case NarrativeMode.PublicOnly =>
-        val retained = deal.generatedNarratives.filter((_, n) => n.basis == NarrativeBasis.PublicEvidence)
-        val available = retained.keySet.flatMap(key => WorkspaceDraft.blockSections.get(key))
+        val retained = deal.generatedNarratives.filter((_, n) => n.basis == NarrativeBasis.PublicEvidence && n.publicEvidence.startsWith("Public memorandum evidence v2\n"))
         val record = deal.record.getOrElse(throw new IllegalArgumentException("Credit profile required"))
-        val fresh = PublicNarratives.generate(record.cik, PublicNarratives.Sections -- deal.narratives.keySet -- available).sync()
-        retained ++ fresh.flatMap { (title, text) => WorkspaceDraft.blockSections.toList.sortBy(_._1).find(_._2 == title).map((key, _) => key -> text) }
+        val pending = PublicMemoNarratives.keys(WorkspaceDraft.narrativeTemplate).filter(key =>
+          !retained.contains(key) && WorkspaceDraft.blockSections.get(key).exists(title => !deal.narratives.contains(title)))
+        var finished = Set.empty[String]
+        def completed(key: String): Unit = synchronized {
+          finished += key
+          val titles = WorkspaceDraft.sectionTitles.filter(title => pending.filter(k => WorkspaceDraft.blockSections.get(k).contains(title)).forall(finished.contains))
+          progress(GenerationProgress(GenerationPhase.Drafting, titles, WorkspaceDraft.sectionTitles))
+        }
+        val fresh = PublicMemoNarratives.generate(record.cik, WorkspaceDraft.narrativeTemplate, pending, completed = completed,
+          peerEvidence = () => record.peers.take(5).map(p => PublicPeerEvidence.load(p.cik, record.periods.lastYear))).sync()
+        retained ++ fresh
     }
   }
 

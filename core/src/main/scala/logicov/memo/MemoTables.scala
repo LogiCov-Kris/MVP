@@ -87,6 +87,7 @@ object MemoTables {
           List(a.house, a.rating, a.outlook, a.asOf, notches(analysis.rating.notchesVersus(a.rating)))
         }, Some((record.profile.agencyRatings.map(_.source.describe) ++ record.inputs.agencyUpdates.map(u => s"${u.house}: ${u.source}")).distinct.mkString("Sources: ", "; ", "."))),
       "stress" -> stress(analysis),
+      "stress-repayment" -> repaymentStress(analysis),
       "analyst-inputs" -> analystInputs(analysis),
       "rating-map" -> ratingMap(analysis),
       "sources" -> sources(analysis),
@@ -222,7 +223,7 @@ object MemoTables {
   private def stress(analysis: CreditAnalysis): MemoTable = {
     val kind = analysis.record.profile.covenant.kind
     val rows = analysis.stress.toList.flatMap { grid =>
-      analysis.record.profile.stressScenarios.map { scenario =>
+      analysis.record.profile.sensitivities.map { scenario =>
         val r = grid.run(scenario)
         val actual = kind match {
           case CovenantKind.MaxNetLeverage => r.leverage
@@ -244,6 +245,19 @@ object MemoTables {
     else "The covenant proxy is net debt / EBITDA, with debt held constant except where the scenario explicitly adds debt. "
     MemoTable("COVENANT SENSITIVITY", List("Scenario", "EBITDA ($ mm)", "Covenant ratio", "Limit", "Headroom", "Result", "Cash after capex and dividends ($ mm)"), rows ++ reverse,
       Some(assumptions + "EBITDA reductions flow one-for-one to operating cash flow; interest, capex and dividends remain at the historical base. 20%, 30% and 40% reductions are sensitivities, not forecasts. Agreement definitions and the compliance certificate govern."))
+  }
+
+  private def repaymentStress(analysis: CreditAnalysis): MemoTable = {
+    val rows = analysis.stress.toList.flatMap { grid =>
+      analysis.record.profile.sensitivities.map { scenario =>
+        val row = grid.run(scenario)
+        List(scenario.name, Format.millions(row.netDebt), row.leverage.fold(NotMeaningful)(Format.multiple),
+          row.interestCoverage.fold(NotMeaningful)(Format.multiple), row.dividendCover.fold(NotMeaningful)(Format.multiple),
+          Format.millions(row.cashAfterCapexAndDividends))
+      }
+    }
+    MemoTable("REPAYMENT SENSITIVITY", List("Scenario", "Net debt ($ mm)", "Net debt / EBITDA", "Interest cover", "Dividend cover", "Cash after capex and dividends ($ mm)"), rows,
+      Some("Repayment measures supplement the actual contractual covenant above. They are not additional covenants. Nonpositive EBITDA produces no meaningful leverage or coverage multiple."))
   }
 
   private def outlook(analysis: CreditAnalysis): MemoTable = {
@@ -327,9 +341,9 @@ object MemoTables {
       List("Concentration measure", inputs.concentration.fold("Largest segment share (segment note)")(c => s"${c.label} (discovery call)")),
       List("Rating override", inputs.ratingOverride.fold("None")(o =>
         s"One notch ${if (o.notches < 0) "weaker" else "stronger"} (${o.component}); ${o.approvedBy}, ${Format.date(o.date)}")),
-      List("Stress scenarios", inputs.stressScenarios.map(_.name).mkString("; ")),
+      List("Stress scenarios", analysis.record.profile.sensitivities.map(_.name).mkString("; ")),
       List("Pro forma event", inputs.proForma.fold("None")(_.event)),
-      List("Peer set and peer ratings", inputs.peers.map(p => s"${p.ticker} (${p.ratings.replace("n.p.", Unavailable)})").mkString("; "))
+      List("Peer set and peer ratings", analysis.record.peers.map(p => s"${p.ticker} (${p.ratings.replace("n.p.", Unavailable)})").mkString("; "))
     ), Some("Judgments are distinct from filed facts. Supporting calculations and source records are in the linked audit companion."))
   }
 

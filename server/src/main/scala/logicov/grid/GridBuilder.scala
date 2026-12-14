@@ -6,6 +6,28 @@ import logicov.source.Source
 object GridBuilder {
   private val Million = BigDecimal(1000000)
 
+  def supplement(grid: GoldenGrid, instance: XbrlInstance, source: String => Source): GoldenGrid = {
+    val additions = for {
+      period <- grid.values.map(_.period).distinct
+      item <- LineItem.values.toList if item.flow != period.isInstant && grid.get(item, period).isEmpty
+      value <- item.tags.view.flatMap { tag =>
+        def amount(concept: String): Option[BigDecimal] = {
+          val found = instance.facts.filter(f => f.concept == concept && f.isUsd && f.dimensions.isEmpty &&
+            f.start == period.start && f.end == period.end).map(_.amount).distinct
+          Option.when(found.size == 1)(found.head)
+        }
+        val subtracted = tag.less.flatMap(amount)
+        val added = tag.plus.flatMap(amount)
+        amount(tag.name).filter(_ => subtracted.size == tag.less.size && added.size == tag.plus.size).map { value =>
+          val calculated = (value - subtracted.sum + added.sum) / Million * (if (tag.negate) -1 else 1)
+          val expression = (tag.name :: tag.less.map("less " + _) ++ tag.plus.map("plus " + _)).mkString(" ")
+          GridValue(item, period, calculated, source(s"$expression; ${period.label}; USD millions $calculated"))
+        }
+      }.headOption
+    } yield value
+    grid.copy(values = grid.values ++ additions)
+  }
+
   def fromXbrl(facts: CompanyFacts, periods: List[Period], instances: List[XbrlInstance] = Nil): GoldenGrid = {
     val values = for {
       period <- periods

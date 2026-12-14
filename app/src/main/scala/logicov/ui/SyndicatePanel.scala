@@ -13,6 +13,13 @@ class SyndicatePanel(width: () => Double, deal: WorkspaceDeal) extends Container
   private val working = Var(false)
   private val status = WorkspaceStyle.paragraph("Loading syndicate membership...", inner)
   private var dirty = false
+  private var openingRole = Option.empty[Select]
+  def flush(after: () => Unit): Unit = {
+    val role = openingRole.flatMap(input => SyndicateRole.values.lift(input.selected() - 1))
+    if (!working() && dirty && current.isEmpty && role.exists(_.leads)) {
+      role.foreach(selected => send("create", SyndicateRequest(role = selected), after))
+    } else if (canLeave) after()
+  }
   def canLeave: Boolean = !working() && (!dirty || dom.window.confirm("Discard unassigned syndicate changes? Roles change only when you apply them."))
   private var current = Option.empty[SyndicateView]
   private var workspace = ""
@@ -33,6 +40,7 @@ class SyndicatePanel(width: () => Double, deal: WorkspaceDeal) extends Container
     input.size.height @= 46.0
     input.size.width := inner()
     input.node.el.querySelector("select").setAttribute("aria-label", "Bank role for this deal")
+    Val(working()).attach(value => input.node.el.querySelector("select").asInstanceOf[dom.html.Select].disabled = value)
     input.selected.attach(_ => dirty = true)
     input
   }
@@ -41,15 +49,16 @@ class SyndicatePanel(width: () => Double, deal: WorkspaceDeal) extends Container
     value.enabled := !working()
     value
   }
-  private def send(action: String, request: SyndicateRequest): Unit = {
+  private def send(action: String, request: SyndicateRequest, after: () => Unit = () => ()): Unit = {
     working @= true
     status.content @= "Saving syndicate changes..."
     ApiClient.syndicateAction(deal.id, action, request) {
       case Left(message) => working @= false; status.content @= message; status.node.el.scrollIntoView()
-      case Right(value) => working @= false; current = Some(value); render()
+      case Right(value) => working @= false; current = Some(value); render(); after()
     }
   }
   private def render(): Unit = {
+    openingRole = None
     status.content @= "Your workspace's role applies to this deal only. Shared membership does not share financials, source files or internal underwriting notes."
     val base = Vector[Component](WorkspaceStyle.text("Syndicate and bank role", 20.0, bold = true), status,
       WorkspaceStyle.paragraph(s"Your workspace code: $workspace", inner, 12.0))
@@ -57,8 +66,9 @@ class SyndicatePanel(width: () => Double, deal: WorkspaceDeal) extends Container
       case None =>
         val roles = rolePicker(SyndicateRole.LeadArranger)
         roles.selected @= 0
+        openingRole = Some(roles)
         content.children @= base ++ Vector(
-          WorkspaceStyle.paragraph("Lead Arranger originates and structures the deal. Agent administers it after closing. Participant buys a share. A Lead can also act as Agent. For a bilateral deal, leave syndicate setup unused.", inner), roles,
+          WorkspaceStyle.paragraph("Lead Arranger originates and structures the deal. Agent administers it after closing. Participant buys a share. A Lead can also act as Agent. Choosing a Lead role saves when you leave this section or open the deal below. Agents and Participants join through a Lead invitation. For a bilateral deal, leave syndicate setup unused.", inner), roles,
           button("Open syndicated deal") {
             SyndicateRole.values.lift(roles.selected() - 1) match {
               case Some(role) if role.leads => send("create", SyndicateRequest(role = role))

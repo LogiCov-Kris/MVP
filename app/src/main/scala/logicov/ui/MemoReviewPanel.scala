@@ -64,7 +64,9 @@ class MemoReviewPanel(width: () => Double, deal: WorkspaceDeal, changed: Workspa
     element("span", s"$count of ${document.sections.size} sections reviewed", header)
     val ready = deal.stage == DealStage.Completed
     if (deal.stage == DealStage.Submitted) element("span", "Submitted for Approval", header).className = "badge"
-    else element("p", if (ready) "Read each section, then mark it reviewed. Edits require a fresh memo and review." else "Draft preview. Complete input approval and generate the memo before marking sections reviewed.", header)
+    else element("p", if (ready) "Read each section, then mark it reviewed. Edits require a fresh memo and review." else if (deal.generatedNarratives.values.exists(n => !n.calculated))
+      "Working preview. Review changes, approve the inputs and generate the current memo before marking sections reviewed."
+      else "Calculated preview only. Narrative drafting has not run for these inputs. Approve reviewed inputs and select Generate memo above to prepare the full narrative.", header)
     val layout = element("div"); layout.className = "memo-layout"
     val nav = element("nav", "", layout); nav.setAttribute("aria-label", "Memo sections")
     val main = element("article", "", layout); main.setAttribute("aria-label", "Continuous credit memo")
@@ -82,6 +84,13 @@ class MemoReviewPanel(width: () => Double, deal: WorkspaceDeal, changed: Workspa
       val rendered = element("div", "", body)
       rendered.innerHTML = section.html.replace("href=\"#", "href=\"#evidence-").replace("#evidence-evidence-", "#evidence-")
       val controls = element("div", "", body); controls.className = "section-actions"
+      if (deal.narratives.contains(section.title)) {
+        element("p", "Saved analyst text overrides generated prose in this section.", controls)
+        button("Use generated " + section.title, controls) {
+          if (dom.window.confirm("Remove your saved text for this section? The prior text remains in History. Generate the memo again to draft replacement prose."))
+            save("narratives", NarrativeRequest(deal.revision, section.title, "", "Restore generated section after analyst review", reset = true))
+        }
+      }
       val edit = button("Edit " + section.title, controls) {
         if (canLeave) {
           val existing = body.querySelector(".inline-editor")

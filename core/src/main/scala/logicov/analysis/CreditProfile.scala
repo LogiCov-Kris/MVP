@@ -24,6 +24,12 @@ case class CreditProfile(facility: Facility,
                          stressScenarios: List[StressScenario],
                          fundedDebt: List[FundedDebt],
                          proForma: Option[ProForma], hold: Option[Sourced[BigDecimal]] = None) derives RW {
+  def sensitivities: List[StressScenario] = {
+    val standard = List(20, 30, 40).map(p => StressScenario(s"EBITDA -$p%", ebitdaChange = -BigDecimal(p) / 100))
+    val base = stressScenarios.find(_.copy(name = "") == StressScenario("")).getOrElse(StressScenario("Base case"))
+    ((base :: stressScenarios) ++ standard).distinctBy(_.copy(name = ""))
+  }
+
   def ratingEbitda(periods: SpreadPeriods): (BigDecimal, Period) = ltmEbitda match {
     case Some(ltm) => ltm.value -> periods.latest
     case None => annual(periods.lastYear) -> Period.yearEnd(periods.lastYear)

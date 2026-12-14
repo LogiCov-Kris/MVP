@@ -75,6 +75,13 @@ enum LineItem(val flow: Boolean, val tags: List[XbrlTag]) {
     XbrlTag("StockholdersEquity")
   ))
   case ReportedTotalDebt extends LineItem(false, List(XbrlTag("DebtLongtermAndShorttermCombinedAmount")))
+  case ProductionExpense extends LineItem(true, List(XbrlTag("ResultsOfOperationsProductionOrLiftingCosts")))
+  case TransportationExpense extends LineItem(true, List(XbrlTag("ResultsOfOperationsTransportationCosts")))
+  case ProductionTaxes extends LineItem(true, List(XbrlTag("ProductionTaxExpense")))
+  case ExplorationExpense extends LineItem(true, List(XbrlTag("ExplorationExpense")))
+  case GeneralAdministrativeExpense extends LineItem(true, List(XbrlTag("GeneralAndAdministrativeExpense")))
+  case ReportedCostsAndExpenses extends LineItem(true, List(XbrlTag("CostsAndExpenses")))
+  case DeferredTaxAssets extends LineItem(false, List(XbrlTag("DeferredIncomeTaxAssetsNet")))
 }
 
 object LineItem {

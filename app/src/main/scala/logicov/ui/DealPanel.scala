@@ -76,14 +76,16 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
 
   def processing: Boolean = busy() || reviewPanel.exists(_.processing) || creditPanel.exists(_.processing) || syndicatePanel.exists(_.processing) || importPanel.exists(_.processing)
   def canLeave: Boolean = !processing && reviewPanel.forall(_.canLeave) && syndicatePanel.forall(_.canLeave) && (!(dirty || creditPanel.exists(_.unsaved)) || dom.window.confirm("Discard your unsaved changes?"))
-  def leave(after: () => Unit): Unit = creditPanel match {
+  def leave(after: () => Unit): Unit = if (syndicatePanel.nonEmpty && !processing) {
+    syndicatePanel.foreach(_.flush(after))
+  } else creditPanel match {
     case Some(panel) if !busy() => panel.flush(() => { dirty = false; message @= ""; after() })
     case None if !processing && dirty && underwritingSave.nonEmpty => underwritingSave.foreach(_(after))
     case _ =>
       if (processing) { saved @= false; message @= "A save is still in progress. Your entries are retained; please wait for it to finish before changing sections." }
       else if (canLeave) after()
   }
-  private def editable: Boolean = !Set(DealStage.Generating, DealStage.Importing, DealStage.ImportFailed).contains(deal.stage)
+  private def editable: Boolean = !Set(DealStage.Generating, DealStage.Importing, DealStage.ImportFailed, DealStage.Researching).contains(deal.stage)
   private def field(label: String, value: String = ""): TextInput = {
     val input = new TextInput(label)
     input.value @= value
@@ -147,7 +149,11 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
     creditPanel = None
     underwritingSave = None
     syndicatePanel = None
-    content.children @= (if (Set(DealStage.Importing, DealStage.ImportFailed).contains(deal.stage)) importProgress() else tab match {
+    content.children @= (if (deal.stage == DealStage.Researching) Vector(WorkspaceStyle.card(width,
+      WorkspaceStyle.text("Retrieving public research", 22.0, bold = true),
+      WorkspaceStyle.paragraph("Retrieving leadership disclosures and comparable-company evidence. Your saved work is retained. You can return later while this runs.", inner),
+      WorkspaceStyle.button("Retry interrupted research", () => save("public-research", PublicResearchRequest(deal.revision)))))
+    else if (Set(DealStage.Importing, DealStage.ImportFailed).contains(deal.stage)) importProgress() else tab match {
       case "Overview" => overview()
       case "Financials" => financials()
       case "Underwriting" => judgments()
@@ -158,8 +164,8 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
         Vector(panel)
       case _ => history()
     })
-    if (deal.stage == DealStage.Generating || deal.stage == DealStage.Importing) dom.window.setTimeout(() => {
-      if (node.el.isConnected && Set(DealStage.Generating, DealStage.Importing).contains(deal.stage) && !busy() && !dirty) reload()
+    if (Set(DealStage.Generating, DealStage.Importing, DealStage.Researching).contains(deal.stage)) dom.window.setTimeout(() => {
+      if (node.el.isConnected && Set(DealStage.Generating, DealStage.Importing, DealStage.Researching).contains(deal.stage) && !busy() && !dirty) reload()
     }, 3000)
   }
 
@@ -397,9 +403,29 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
       return Vector(new ProcessingPanel(width, if (deal.submission.nonEmpty) "Preparing committee submission" else "Preparing your memo", Some(deal.progress)), resume)
     }
     val reason = field("Input review explanation or policy exception (not a credit recommendation)")
-    val approve = action("Approve reviewed inputs") { save("approve", DealActionRequest(deal.revision, reason.value())) }
+    val decision = select("Memo recommendation", CreditRecommendation.values.toList.map(_.label), deal.recommendation.ordinal)
+    val rationale = field("Memo recommendation rationale", deal.recommendationBasis)
+    def saveDecision(after: () => Unit): Unit = {
+      val chosen = CreditRecommendation.values(decision.selected())
+      if (chosen == deal.recommendation && rationale.value() == deal.recommendationBasis) after()
+      else if (chosen != CreditRecommendation.Pending && rationale.value().trim.isEmpty) {
+        saved @= false; message @= "Add the recommendation rationale before continuing. Your selection is retained."; focusMessage()
+      } else save("recommendation", RecommendationRequest(deal.revision, chosen, rationale.value()), after)
+    }
+    if (deal.record.nonEmpty) underwritingSave = Some(saveDecision)
+    val recommendation = if (deal.record.isEmpty) Vector.empty else Vector(WorkspaceStyle.card(width,
+      WorkspaceStyle.text("Analyst recommendation", 20.0, bold = true),
+      WorkspaceStyle.paragraph("This decision appears on the cover and in the Recommendation section. Input approval below only confirms the reviewed data. Changes save before you leave this screen.", inner),
+      decision, rationale, action("Save memo recommendation") { saveDecision(() => ()) }))
+    val approve = action("Approve reviewed inputs") {
+      val explanation = reason.value()
+      saveDecision(() => save("approve", DealActionRequest(deal.revision, explanation)))
+    }
     approve.enabled := !busy() && (deal.stage == DealStage.Review || deal.stage == DealStage.Failed)
-    val generate = WorkspaceStyle.button("Generate memo", () => save("resume", DealActionRequest(deal.revision)), primary = true)
+    val generate = WorkspaceStyle.button("Generate memo", () => saveDecision(() => {
+      if (deal.stage == DealStage.Approved || deal.stage == DealStage.Failed) save("resume", DealActionRequest(deal.revision))
+      else { saved @= false; message @= "Recommendation saved. Approve the updated inputs before generating the memo." }
+    }), primary = true)
     val policyChanged = Var(false)
     generate.enabled := !busy() && !policyChanged() && (deal.stage == DealStage.Approved || deal.stage == DealStage.Failed)
     val ready = deal.stage == DealStage.Completed || deal.stage == DealStage.Submitted
@@ -428,6 +454,22 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
       WorkspaceStyle.text("Prepare the memo", 20.0, bold = true),
       WorkspaceStyle.paragraph(deal.failure.getOrElse("Review your financials and credit profile, approve the inputs, then generate the draft. Your workspace policy applies automatically. Bank-side screening is outside this workflow; existing recorded stops still require resolution."), inner),
       WorkspaceStyle.paragraph(if (blockers.isEmpty) "Inputs are ready for analyst approval." else "Before approval:\n" + blockers.mkString("\n"), inner), reason, approve, generate))
+    val research = if (deal.record.nonEmpty && deal.publicIssuer.nonEmpty) {
+      val peers = new TextInput("Peer tickers (optional, comma-separated)")
+      peers.size.width := inner()
+      val expanded = Var(false)
+      val toggle = WorkspaceStyle.button("Review public research coverage", () => expanded @= !expanded())
+      val details = Vector[Component](
+        WorkspaceStyle.paragraph(deal.record.fold("")(r => s"${r.officers.size} officers; ${r.peers.size} comparators retained. ") +
+          "Refresh to retrieve leadership biographies and peer financials. Leave tickers blank to find filing-named companies in the same SEC industry, or choose up to five. Review comparability before relying on the table. Saved analyst prose and recommendations are preserved; refreshed research requires input review again.", inner),
+        peers, action("Refresh public research") {
+          val selected = peers.value().split(",").map(_.trim.toUpperCase).filter(_.nonEmpty).toList.distinct
+          saveDecision(() => save("public-research", PublicResearchRequest(deal.revision, selected)))
+        })
+      val panel = Column(12.0)()
+      panel.children := Vector(toggle) ++ (if (expanded()) details else Vector.empty)
+      Vector(panel)
+    } else Vector.empty
     val document = if (deal.record.nonEmpty) {
       val panel = new MemoReviewPanel(width, deal, updated => {
         memoScroll = reviewPanel.fold(0.0)(_.scrollPosition)
@@ -448,8 +490,8 @@ class DealPanel(width: () => Double, initial: WorkspaceDeal, back: () => Unit, i
       }
       WorkspaceStyle.button(s"Download $label", () => download(document))
     })* ))
-    Vector(WorkspaceStyle.card(width, WorkspaceStyle.text("Applicable policy", 18.0, bold = true), policySummary)) ++
-      (if (deal.stopReviews.nonEmpty && !ready) Vector(requiredChecks()) else Vector.empty) ++ prepare ++ document ++ downloads
+    recommendation ++ Vector(WorkspaceStyle.card(width, WorkspaceStyle.text("Applicable policy", 18.0, bold = true), policySummary)) ++
+      (if (deal.stopReviews.nonEmpty && !ready) Vector(requiredChecks()) else Vector.empty) ++ research ++ prepare ++ document ++ downloads
   }
 
   private def history(): Vector[Component] = deal.events.reverse.map { event =>

@@ -42,12 +42,15 @@ object XbrlInstance {
     XbrlInstance(form, accession, facts, labelLinkbase.fold(Map.empty[String, String])(l => labels(document(l))))
   }
 
-  def parseInline(form: String, accession: String, bytes: Array[Byte]): XbrlInstance = {
+  def parseInline(form: String, accession: String, bytes: Array[Byte], standardOnly: Boolean = false): XbrlInstance = {
     val root = document(bytes)
     val contexts = descendants(root, Xbrli, "context").map(c => c.getAttribute("id") -> context(c)).toMap
     val units = descendants(root, Xbrli, "unit").flatMap(u => descendants(u, Xbrli, "measure").headOption.map(m => u.getAttribute("id") -> localName(m.getTextContent))).toMap
     val inline = "http://www.xbrl.org/2013/inlineXBRL"
-    val facts = descendants(root, inline, "nonFraction").flatMap { e =>
+    val facts = descendants(root, inline, "nonFraction").filter { e =>
+      val prefix = e.getAttribute("name").takeWhile(_ != ':')
+      !standardOnly || Option(e.lookupNamespaceURI(prefix)).exists(_.startsWith("http://fasb.org/us-gaap/"))
+    }.flatMap { e =>
       val content = e.getTextContent.trim.replace(",", "").replace(" ", "").replace("\u00a0", "")
       val format = localName(e.getAttribute("format"))
       val number = if (Set("true", "1").contains(e.getAttributeNS("http://www.w3.org/2001/XMLSchema-instance", "nil"))) None

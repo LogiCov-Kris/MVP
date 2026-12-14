@@ -301,7 +301,9 @@ class CreditSetupPanel(width: () => Double, deal: WorkspaceDeal, busy: () => Boo
   private val disclosures = WorkspaceStyle.card(width, WorkspaceStyle.text("Disclosed facility terms", 18.0, bold = true),
     WorkspaceStyle.paragraph("Choose the facility your bank is joining. Its disclosed terms populate the fields below; your bank's Hold is entered separately.", inner), disclosurePanel)
   private val reviewHeader = WorkspaceStyle.card(width, WorkspaceStyle.text("Credit review", 20.0, bold = true),
-      WorkspaceStyle.paragraph(deal.publicIssuer.flatMap(_.methodologyIssue).getOrElse("Review the financial basis and facility terms. Your draft saves automatically; building analysis remains an explicit action."), inner),
+      WorkspaceStyle.paragraph(deal.publicIssuer.flatMap(_.methodologyIssue).getOrElse(if (deal.record.isEmpty && deal.publicIssuer.nonEmpty)
+        "Financials are imported, but this file does not yet have a saved credit profile. Choose the disclosed facility below and confirm the source-prefilled terms and risk inputs. This one-time setup creates the memo; afterward Financials continues directly to Memo Review. Your draft saves automatically."
+        else "Review the financial basis and facility terms. Your draft saves automatically; building analysis remains an explicit action."), inner),
       tools, draftStatus)
   private val reviewHeaderContents = reviewHeader.children()
   reviewHeader.children := reviewHeaderContents ++ (if (saveFailure()) Vector(reloadDraft) else Vector.empty)

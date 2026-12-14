@@ -11,12 +11,14 @@ class FinancialStatementsPanel(width: () => Double, grid: GoldenGrid, inspect: I
   private val root = dom.document.createElement("div").asInstanceOf[dom.html.Div]
   root.style.cssText = "position:absolute;top:0;left:0;right:0;font:14px Arial,sans-serif;"
   node.el.appendChild(root)
-  private val incomeOrder = List(LineItem.Revenue, LineItem.CostOfRevenue, LineItem.OperatingIncome,
+  private val incomeOrder = List(LineItem.Revenue, LineItem.CostOfRevenue, LineItem.ProductionExpense,
+    LineItem.TransportationExpense, LineItem.ProductionTaxes, LineItem.ExplorationExpense,
+    LineItem.GeneralAdministrativeExpense, LineItem.Depreciation, LineItem.ReportedCostsAndExpenses, LineItem.OperatingIncome,
     LineItem.InterestExpense, LineItem.PretaxIncome, LineItem.IncomeTax, LineItem.ContinuingIncome,
-    LineItem.NetIncomeConsolidated, LineItem.NetIncomeAttributable, LineItem.CommonIncome, LineItem.Depreciation)
+    LineItem.NetIncomeConsolidated, LineItem.NetIncomeAttributable, LineItem.CommonIncome)
   private val balanceOrder = List(LineItem.Cash, LineItem.AvailableForSaleSecurities, LineItem.Receivables,
     LineItem.Inventory, LineItem.CurrentAssets, LineItem.PropertyPlantEquipment, LineItem.Goodwill,
-    LineItem.OtherNoncurrentAssets, LineItem.TotalAssets, LineItem.AccountsPayable, LineItem.CurrentDebt,
+    LineItem.DeferredTaxAssets, LineItem.OtherNoncurrentAssets, LineItem.TotalAssets, LineItem.AccountsPayable, LineItem.CurrentDebt,
     LineItem.CurrentLiabilities, LineItem.LongTermDebtCarrying, LineItem.DeferredTaxes,
     LineItem.OtherNoncurrentLiabilities, LineItem.TotalLiabilities, LineItem.PreferredEquity,
     LineItem.NoncontrollingInterest, LineItem.TotalEquity, LineItem.DebtPrincipal,

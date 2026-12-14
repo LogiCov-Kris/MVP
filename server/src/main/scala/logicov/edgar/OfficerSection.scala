@@ -18,6 +18,18 @@ object OfficerSection {
       .map(start => text.slice(start, start + Length))
   }
 
+  def research(document: String): Option[String] = {
+    val text = plain(document)
+    val roles = "(?i)chief executive officer|chief financial officer|chief operating officer|executive vice president|non-executive chairman".r
+    val spans = roles.findAllMatchIn(text).map(m => math.max(0, m.start - 300) -> math.min(text.length, m.end + 1500)).toList
+    val merged = spans.foldLeft(List.empty[(Int, Int)]) { (all, next) => all match {
+      case (start, end) :: rest if next._1 <= end => (start, math.max(end, next._2)) :: rest
+      case _ => next :: all
+    }}.reverse
+    val excerpt = merged.map((start, end) => text.slice(start, end)).mkString("\n\n").take(40000)
+    Option.when(excerpt.nonEmpty)(excerpt)
+  }
+
   /** Director-officers often have biographies in the proxy's director section instead of its officer table. */
   def biography(document: String, name: String): Option[String] = {
     val text = plain(document)

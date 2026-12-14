@@ -3,6 +3,7 @@ package logicov.workspace
 import logicov.analysis.{CovenantKind, CreditAnalysis, KeyRatios, StressScenario}
 import logicov.grid.{LineItem, Period}
 import logicov.memo.{Format, MemoBlock, MemoContext, MemoRenderer, MemoTemplate, NarrativeText}
+import logicov.rating.Support
 
 object RecordNarratives {
   def build(deal: WorkspaceDeal, template: MemoTemplate): Map[String, NarrativeText] = {
@@ -118,9 +119,18 @@ object RecordNarratives {
         else "The recorded commodity-price-linked share is zero. That judgment does not eliminate volume, counterparty, cost or refinancing risk, and it is not evidence that all revenue is contractually guaranteed.")
       case "Covenant Evaluation" => paragraphs(covenantText,
         "Headroom measures the difference between the recorded limit and calculated ratio, not a permission to incur additional debt. Cure rights, testing frequency and baskets must be supported by the facility documents; their absence from the extracted record is not evidence that no such terms exist.")
-      case "Risk Rating" => paragraphs(
-        "Component assessments: " + analysis.rating.components.map(s => s"${s.component.label}, score ${s.score}: ${s.basis}").mkString("; ") + ".",
-        "External ratings are comparison points, not inputs to the calculated composite. Where the internal and external assessments differ, the recorded ratio anchors, concentration, industry exposure and support assumptions explain the internal result; an agency's own reasoning is not inferred from its rating alone.")
+      case "Risk Rating" =>
+        val strongest = analysis.rating.components.filter(_.score == analysis.rating.components.map(_.score).min)
+        val weakest = analysis.rating.components.filter(_.score == analysis.rating.components.map(_.score).max)
+        val drivers = "The strongest internal assessments are " + strongest.map(s => s"${s.component.label.toLowerCase} (${s.basis})").mkString("; ") +
+          ". The weaker assessments are " + weakest.map(s => s"${s.component.label.toLowerCase} (${s.basis})").mkString("; ") +
+          "." + (if (profile.support == Support.Neutral) " Neutral ownership support is not a guarantee and is not an adverse support finding." else "")
+        val comparison = profile.agencyRatings.map { agency =>
+          val gap = analysis.rating.notchesVersus(agency.rating)
+          val position = if (gap == 0) "aligns with" else s"is ${gap.abs} notch${if (gap.abs == 1) "" else "es"} ${if (gap < 0) "stronger" else "more conservative"} than"
+          s"The final internal risk rating $position ${agency.house} ${agency.rating} (${agency.outlook}; ${agency.asOf}). The internal result follows the disclosed ratio anchors and weighted assessments above; the agency's methodology or rationale is not inferred from its symbol."
+        }
+        paragraphs((drivers :: comparison)* )
       case "Loan Structure and Pricing Rationale" => paragraphs(
         s"The facility under review is ${c.value("facility.summary")}, with ${profile.facility.agent.value} as the recorded agent or lender. The action is ${profile.facility.action.label.toLowerCase}. Undrawn availability of ${amount(profile.availability.value)} is used in the liquidity analysis, subject to facility conditions.",
         c.value("facility.pricing"), "Structure and pricing must be assessed alongside the actual maintenance covenant and repayment capacity. The analysis does not infer collateral, guarantees, fees or a lending margin from the rating alone.")
