@@ -10,6 +10,16 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import scala.jdk.CollectionConverters.*
 
 class PublicMemoNarrativesSpec extends AnyFlatSpec with Matchers {
+  "Public debt evidence" should "retain terms after nested schedule blocks without including subsequent notes" in {
+    val html = """<ix:nonNumeric name="us-gaap:DebtDisclosureTextBlock">Debt note.
+      |<ix:nonNumeric name="us-gaap:ScheduleOfDebtTableTextBlock">Notes due 2031.</ix:nonNumeric>
+      |Revolver margin 1.25%. Covenant 65%.</ix:nonNumeric><p>Unrelated note.</p>""".stripMargin
+    val text = PublicCompany.debtDisclosure(html).getOrElse(fail("Debt disclosure missing"))
+    text should include("Notes due 2031")
+    text should include("Revolver margin 1.25%")
+    text should not include "Unrelated note"
+  }
+
   "Public memorandum drafting" should "draft each financial subsection independently and exclude credit decisions" in {
     val template = WorkspaceDraft.narrativeTemplate
     val keys = PublicMemoNarratives.keys(template)

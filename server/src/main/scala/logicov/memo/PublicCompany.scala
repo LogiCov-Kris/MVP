@@ -15,6 +15,21 @@ case class PublicCompany private[memo](name: String, industry: String, officers:
                                       sources: List[String] = Nil)
 
 object PublicCompany {
+  private[memo] def debtDisclosure(document: String): Option[String] = {
+    val opening = "(?is)<ix:nonNumeric\\b(?=[^>]*\\bname=[\"']us-gaap:DebtDisclosureTextBlock[\"'])[^>]*>".r.findFirstMatchIn(document)
+    opening.flatMap { start =>
+      var depth = 1
+      val tags = "(?is)<(/?)ix:nonNumeric\\b[^>]*>".r.findAllMatchIn(document.substring(start.end))
+      var end = Option.empty[Int]
+      while (tags.hasNext && end.isEmpty) {
+        val tag = tags.next()
+        depth += (if (tag.group(1) == "/") -1 else 1)
+        if (depth == 0) end = Some(start.end + tag.start)
+      }
+      end.map(stop => OfficerSection.plain(document.substring(start.end, stop)).take(30000))
+    }
+  }
+
   def load(cik: Long): PublicCompany = {
     require(cik > 0 && cik <= 9999999999L, "A public SEC issuer is required")
     val contact = sys.env.getOrElse("EDGAR_USER_AGENT", throw new IllegalStateException("Configure the SEC contact before enabling public narratives"))
@@ -104,7 +119,11 @@ object PublicCompany {
       val url = filingUrl(i)
       url -> dated(i, OfficerSection.plain(read(url)).take(24000))
     }.toList
-    val enriched = excerpts ++ quarterly.map((url, body) => "Latest interim financial discussion" -> s"Source: $url\n$body") ++
+    val debtIndex = if (quarterIndex >= 0 && (annual < 0 || quarterIndex < annual)) quarterIndex else annual
+    val debt = Option.when(debtIndex >= 0)(filingUrl(debtIndex)).flatMap { url =>
+      debtDisclosure(read(url)).map(body => "Disclosed debt and facility terms" -> s"Source: $url\n${dated(debtIndex, body)}")
+    }
+    val enriched = excerpts ++ debt ++ quarterly.map((url, body) => "Latest interim financial discussion" -> s"Source: $url\n$body") ++
       proxy.flatMap((url, body) => body.map(t => "Historical leadership biographies" -> s"Source: $url\n$t\nThese roles are historical; later certifications and appointment disclosures govern current positions."))
     val updates = appointments.zipWithIndex.map { case ((url, body), i) => s"Leadership appointment disclosure $i" -> s"Source: $url\n$body" }.toMap
     PublicCompany(name, industry, officers, filing.getOrElse(f"https://data.sec.gov/submissions/CIK$cik%010d.json"), enriched ++ updates,

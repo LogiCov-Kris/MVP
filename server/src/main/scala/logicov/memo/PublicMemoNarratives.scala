@@ -19,7 +19,9 @@ object PublicMemoNarratives {
     |Public contractual terms describe the disclosed facility, not an assumed proposed transaction. Do not infer a pricing-grid step.
     |Use only supplied sources. Explain commodity exposure using the actual products. Never describe it as a single commodity price.
     |An actual mitigant must address its paired risk with a documented business fact, not a calculation, disclosure or review procedure.
-    |If evidence is insufficient, state the specific analytical limitation briefly, without inventing context. Separate paragraphs with a blank line.""".stripMargin
+    |Separate financial tables are rendered independently. Never claim information was not extracted, not supplied or absent from those tables.
+    |Omit unsupported topics rather than describing the drafting process. Preserve the precision of disclosed figures; do not round or derive numbers.
+    |Separate paragraphs with a blank line. Keep each financial subsection to 250 words, leadership and industry to 350 words, and each risk/mitigant paragraph to 130 words.""".stripMargin
 
   def keys(template: MemoTemplate): Set[String] = requests(template).map(_._1).toSet
 
@@ -56,6 +58,8 @@ object PublicMemoNarratives {
         def draft(attempt: Int, correction: String = ""): Task[NarrativeText] = complete(Instructions, prompt + correction).flatMap { response =>
           val text = response.trim.replace("—", "; ")
           val errors = NarrativeCheck.unverified(text, evidence).map(figure => "Unsupported figures: " + figure) ++
+            Option.when("(?i)not extracted|not supplied|supplied extracts|supplied evidence|retained transcript".r.findFirstIn(text).nonEmpty)("Discuss the borrower rather than unavailable drafting inputs; omit unsupported topics").toList ++
+            Option.when(title == "Executive Summary" && text.split("\\s+").length > 300)("Executive summary must be at most 300 words").toList ++
             Option.when(text.isEmpty || text.length > 16000)("Empty or oversized response").toList ++
             Option.when("(?m)^\\s*(?:[-*]|[0-9]+[.)]|#{1,6})\\s+|\\*\\*".r.findFirstIn(text).nonEmpty)("Use plain paragraphs without markdown, lists or headings").toList ++
             Option.when("(?i)\\brecommend(?:s|ed|ation)?\\b|single commodity|XBRL|machine grade".r.findFirstIn(text).nonEmpty)("Unsupported decision or terminology").toList ++
