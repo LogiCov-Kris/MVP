@@ -15,5 +15,7 @@ class OfficerExtractorSpec extends AnyFlatSpec with Matchers {
     OfficerExtractor.verified(section, chao) should be(true)
     OfficerExtractor.verified(section, chao.copy(background = "Mr. Chao is a seasoned chemicals executive.")) should be(false)
     OfficerExtractor.verified(section, chao.copy(age = Some(68))) should be(false)
+    OfficerExtractor.retainVerified(section, chao.copy(age = Some(68))) should be(Some(chao.copy(age = None)))
+    OfficerExtractor.retainVerified(section, chao.copy(background = "Unsupported biography")) should be(None)
   }
 }
