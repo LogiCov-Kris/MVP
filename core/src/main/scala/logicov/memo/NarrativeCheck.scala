@@ -8,7 +8,7 @@ object NarrativeCheck {
   def unverified(text: String, facts: String): List[String] = {
     val known = Figure.findAllMatchIn(facts).flatMap(readings).toSet
     Figure.findAllMatchIn(text)
-      .filterNot(m => isSmallInteger(m.group(1)) || readings(m).exists(known.contains))
+      .filterNot(m => (m.group(2) == null && !m.matched.startsWith("$") && isSmallInteger(m.group(1))) || readings(m).exists(known.contains))
       .map(_.matched.trim)
       .toList
       .distinct
@@ -16,8 +16,8 @@ object NarrativeCheck {
 
   private def readings(m: Match): Set[String] = {
     val value = BigDecimal(m.group(1).replace(",", ""))
-    val inMillions = if (m.group(2) == "billion") Set(value * 1000) else Set.empty[BigDecimal]
-    (inMillions + value).map(_.bigDecimal.stripTrailingZeros.toPlainString)
+    val normalized = if (m.group(2) == "billion") value * 1000 else value
+    Set(normalized.bigDecimal.stripTrailingZeros.toPlainString)
   }
 
   private def isSmallInteger(figure: String): Boolean = figure.forall(_.isDigit) && figure.toIntOption.exists(_ <= 12)

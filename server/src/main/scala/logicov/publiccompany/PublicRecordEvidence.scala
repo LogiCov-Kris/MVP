@@ -38,7 +38,10 @@ object PublicRecordEvidence {
         foundRatings.filterNot(r => current.profile.agencyRatings.exists(_.house == r.house)),
         fundedDebt = if (current.profile.fundedDebt.nonEmpty) current.profile.fundedDebt else schedule),
         officers = if (current.officers.nonEmpty) current.officers else foundOfficers,
-        callFacts = terms(document, html, current) ++ current.callFacts,
+        callFacts = terms(document, html, current) ++ current.callFacts.filterNot { (key, value) =>
+          key == "Ranking / security" && value.toLowerCase.contains("unsecured debt ratings") &&
+            !"(?i)unsecured (?:revolving|credit|facility|loan)|secured by|guaranteed by".r.findFirstIn(value).nonEmpty
+        },
         contextDocuments = current.contextDocuments ++ List(ContextDocument(document.name, excerpts(html))))
     }
     periods(enriched)
@@ -83,7 +86,7 @@ object PublicRecordEvidence {
     matching.headOption.map { disclosure =>
       val pricing = "(?i)(?:Term SOFR loans bear interest|Alternate base rate loans bear interest|[Tt]he commitment fee).{0,900}?\\.(?=\\s+[A-Z]|$)".r.findAllIn(disclosure.excerpt).toList
       val sentences = disclosure.excerpt.split("(?<=\\.)\\s+").toList
-      val detail = List("Ranking / security" -> "(?i)unsecured|secured|guarantee", "Purpose" -> "(?i)general corporate|working capital|use of proceeds",
+      val detail = List("Ranking / security" -> "(?i)unsecured (?:revolving|credit|facility|loan)|secured by|guaranteed by", "Purpose" -> "(?i)general corporate|working capital|use of proceeds",
         "Drawn status" -> "(?i)outstanding borrowings|no borrowings|borrowings outstanding", "LC sublimit" -> "(?i)letter.s? of credit",
         "Accordion" -> "(?i)increase.*commitment|incremental|accordion", "Commitment fee" -> "(?i)commitment fee").flatMap { (label, pattern) =>
         val found = sentences.filter(s => pattern.r.findFirstIn(s).nonEmpty).take(2).mkString(" ")
