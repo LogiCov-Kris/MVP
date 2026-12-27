@@ -85,6 +85,8 @@ object MemoRenderer {
       42.0 :: List.fill(t.headers.size - 1)(58.0 / (t.headers.size - 1))
     } else dataset match {
       case "leadership" => List(18.0, 27.0, 7.0, 48.0)
+      case "agency-methodology" => List(10.0, 22.0, 34.0, 34.0)
+      case "stress-equity" => List(28.0, 24.0, 24.0, 24.0)
       case "scorecard" => List(22.0, 48.0, 8.0, 10.0, 12.0)
       case "rating-map" => List(14.0, 11.0, 13.0, 14.0, 26.0, 22.0)
       case _ => Nil
@@ -151,7 +153,7 @@ object MemoRenderer {
       |.evidence { font-size: 7pt; margin: 2px 0 8px; }
       |a { color: #0a3d61; text-decoration: none; }
       |.risks li { margin: 0 0 10px; padding-left: 4px; break-inside: avoid; }
-      |table.facility :is(td, th), table.outlook :is(td, th), table.analyst-inputs :is(td, th), table.funded-debt :is(td, th), table.leadership :is(td, th) { text-align: left; }
+      |table.facility :is(td, th), table.outlook :is(td, th), table.analyst-inputs :is(td, th), table.funded-debt :is(td, th), table.leadership :is(td, th), table.agency-methodology :is(td, th) { text-align: left; }
       |table.stress { font-size: 8pt; }
       |table.rating-map { break-inside: avoid; }
       |.disclaimer { font-size: 7.5pt; color: #55636e; margin-top: 18px; }

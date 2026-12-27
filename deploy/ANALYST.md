@@ -18,16 +18,27 @@ Choose **Public company** from New Credit File to look up an exact ticker or num
 
 ## Review and submit the memo
 
-1. In **Memo**, review the displayed blockers and complete the credit profile or outstanding extraction issues. Routine bank-side screening is handled before underwriting and is not repeated here. Previously recorded Stop conditions remain visible and require evidenced resolution.
-2. Approve the reviewed inputs, recording an explanation where required, then generate the memo. Progress reflects actual processing. A failed generation retains the approved input snapshot for retry.
-3. Use the left-hand navigation to read the continuous memo. Follow citations to the source appendix. Edit prose inline with a reason. Shared-value chips and shared narrative references update from the underlying record; arbitrary literal sentences do not automatically propagate.
-4. Relevant edits invalidate prior approval, generated output and section review. Regenerate and review the updated document before submitting.
-5. Mark every section reviewed. Confirm the saved draft recommendation or choose Approve, Conditional or Decline, explain it, and select **Submit to Committee**.
-6. The status becomes **Submitted for Approval** after the final PDF is generated. This records submission, not committee approval or voting. Download the PDF, source audit or review ZIP as needed.
+1. Once the credit profile is saved, **Financials → Continue to memo review** opens **Memo** directly. A newly imported public file still needs its initial credit profile confirmed in **Underwriting**. In Memo, resolve the displayed blockers. Routine bank-side screening is handled before underwriting and is not repeated here. Previously recorded Stop conditions remain visible and require evidenced resolution.
+2. Choose **Memo recommendation**, enter **Memo recommendation rationale**, and select **Save memo recommendation**. Changes also save when leaving the Memo screen or approving inputs. This is the decision shown on the cover and in the Recommendation section; an input-review explanation is not a credit recommendation.
+3. Approve the reviewed inputs, recording an explanation where required, then select **Generate memo**. A calculated preview is not a completed narrative draft. Progress reflects actual processing. A failed generation retains the approved input snapshot for retry; follow the displayed failure guidance.
+4. Use the left-hand navigation to read the continuous memo. Follow citations to the source appendix. Edit prose inline with a reason and save it before leaving the editor. Shared-value chips and shared narrative references update from the underlying record; arbitrary literal sentences do not automatically propagate.
+5. Relevant edits invalidate prior approval, generated output and section review. Regenerate and review the updated document before submitting.
+6. Mark every section reviewed. Confirm the saved draft recommendation or choose Approve, Conditional or Decline, explain it, and select **Submit to Committee**.
+7. The status becomes **Submitted for Approval** after the final PDF is generated. This records submission, not committee approval or voting. Download the PDF, source audit or review ZIP as needed.
 
 The memo includes calculated commentary on financial trends, liquidity, facility terms, covenant headroom, rating drivers and stress results. This commentary uses the saved record without an external model request. It identifies unavailable evidence rather than inventing explanations. Analyst-authored text takes precedence. Optional public-source generation adds SEC-based financial context, company-specific risk discussion, industry and leadership prose without sending private uploads or analyst notes. Broader provider drafting requires both approved retention terms and explicit permission to send deal-record data. Every mode requires analyst review, and the credit recommendation always remains the analyst’s decision.
 
 For an uploaded statement with unfamiliar row names, use **Financials → Review statement layout** before completing the credit profile. Preview the source rows, confirm years and units, assign the appropriate financial line items, and preview again. Apply only after checking the values and recording a reason. This replaces the grid and partial profile inputs while retaining the source and previous grid in history. Download the reviewed mapping settings to reuse through Advanced options on future uploads with the same layout. Optional mapping suggestions appear only when the operator has configured the required document-data permissions; suggestions never approve or apply themselves.
+
+## Refresh public research and replace an older draft
+
+For a public company with a saved credit profile, open **Memo → Review public research coverage → Refresh public research**. Leave peer tickers blank for filing-named companies in the same SEC industry classification, or enter up to five comma-separated tickers. Review the companies' business mix and reporting periods before relying on the comparison; an industry classification alone does not establish comparability.
+
+The refresh retrieves public leadership disclosures and comparator financials, retains their sources, and supplements supported missing financial values. It preserves existing financial values, saved analyst prose and the recommendation. Refreshed evidence invalidates input approval and the previous generated memo, so review and approve the inputs again before generating. If research fails, existing data is retained and the failure is shown.
+
+A saved prose edit takes precedence over generated text. To replace it, select **Use generated [section title]** for that section and confirm. The previous text remains in History. This removes the override; it does not immediately generate replacement prose. Approve the revised inputs and generate the memo again. Reset only sections whose saved wording you intend to replace.
+
+An application update does not automatically refresh or regenerate every saved file. A completed older memo, a calculated preview and an edited section are different states. Check the preview notice, research coverage and saved recommendation when reviewing an existing file.
 
 ## Administration and support
 
@@ -37,9 +48,9 @@ If a save reports a revision conflict, reload the current record before applying
 
 ## Facility and recommendation review
 
-Choose the disclosed facility in Underwriting to populate its terms and covenant. The full facility commitment and your bank's Hold are separate; a supplied Hold is used as the exposure in expected-loss calculations. Use Bank role and syndicate to set or review deal-specific membership; only the Lead can change shared roles before closing.
+Choose the disclosed facility in Underwriting to populate its terms and covenant. The full facility commitment and your bank's Hold are separate; a supplied Hold is used as the exposure in expected-loss calculations. Use the **Syndicate** section to set or review deal-specific membership. When opening a syndicate, choosing Lead Arranger or Lead Arranger and Agent saves on navigation. Joining another bank's deal follows its invitation workflow. Only the Lead can change shared roles before closing; closing locks those roles.
 
-Save the draft recommendation explicitly in Underwriting. The input-review explanation is not a lending recommendation. Building credit analysis opens the memo preview; approval and Generate memo remain explicit actions. Existing public files can use Refresh retained filing details to add missing ratings, officer certifications, term disclosures and interim periods from their retained sources. This invalidates approval and requires review; it preserves authored prose and analyst decisions.
+Save the draft recommendation in Memo using the controls above; the detailed Underwriting editor also retains recommendation inputs. Building credit analysis opens the memo preview; approval and Generate memo remain explicit actions. Existing public files can use **Refresh retained filing details** to add supported missing details from already retained sources. **Refresh public research** retrieves additional public leadership and comparator evidence. Both require renewed review and preserve authored prose and analyst decisions.
 
 Reporting Documentation opens retained documents separately and supports attachments. Source locations and additional notes are optional. Annual EBITDA is shown separately because its basis can differ from reported operating earnings; statement values remain in Financials.
 

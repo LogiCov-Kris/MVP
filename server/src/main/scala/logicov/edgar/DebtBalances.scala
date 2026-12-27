@@ -83,7 +83,23 @@ object DebtBalances {
           GridValue(LineItem.DebtPrincipal, period, (principal + due) / Million, source(evidence)))
           .filter(v => grid.get(v.item, period).isEmpty)
       }
-      reconciled.toList.flatten
+      val premiumBasis = for {
+        face <- unique("LongTermDebt")
+        premium <- unique("DebtInstrumentUnamortizedPremium")
+        carrying <- unique("LongTermDebtNoncurrent")
+        due <- grid.get(LineItem.CurrentDebt, period).map(_.value * Million)
+        costs <- {
+          val values = facts.filter(f => f.concept == "UnamortizedDebtIssuanceExpense" &&
+            f.dimensions == Map("LongtermDebtTypeAxis" -> "SeniorNotesMember")).map(_.amount).distinct
+          Option.when(values.size == 1)(values.head)
+        }
+        if face > 0 && premium >= 0 && costs >= 0 && due == 0 && unambiguous && !unsupportedDebt &&
+          principal == face && face + premium - costs == carrying &&
+          grid.get(LineItem.LongTermDebtCarrying, period).exists(_.value * Million == carrying)
+      } yield GridValue(LineItem.DebtPrincipal, period, face / Million, source(
+        s"USD millions at ${period.end}: instrument principal ${face / Million} plus premium ${premium / Million} less senior-note issuance costs ${costs / Million} = noncurrent carrying debt ${carrying / Million}; current debt is explicitly zero. Undrawn revolver issuance costs are excluded from the note reconciliation."))
+      reconciled.toList.flatten ++ premiumBasis.toList.filter(v =>
+        grid.get(v.item, period).isEmpty && reconciled.forall(!_.exists(_.item == v.item)))
     }
     grid.copy(values = grid.values ++ additions)
   }

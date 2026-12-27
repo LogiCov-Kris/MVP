@@ -77,7 +77,7 @@ object RecordNarratives {
         s"At ${Format.percent(change.abs, 0)} lower EBITDA, the covenant ratio is $actual and $position; modeled cash after capex and dividends is ${amount(row.cashAfterCapexAndDividends)}."
       }
       paragraphs("The sensitivities reduce EBITDA by 20%, 30% and 40%; they are not forecasts. Debt, interest, capital expenditure and dividends are held fixed, and the EBITDA change flows one-for-one into operating cash flow. " +
-        (if (profile.covenant.kind == CovenantKind.MaxDebtToCapitalization) "Debt and equity remain unchanged in these EBITDA-only cases, so the capitalization covenant does not move even when cash generation weakens." else "With net debt fixed, lower positive EBITDA increases leverage and reduces covenant headroom."), scenarios.mkString(" "),
+        (if (profile.covenant.kind == CovenantKind.MaxDebtToCapitalization) "Debt and equity remain unchanged in these EBITDA-only cases, so the capitalization covenant does not move even when cash generation weakens. The supplementary equity sensitivity separately illustrates a constant-P/E market-value decline and an explicit book-equity haircut; a stock-price decline does not automatically reduce accounting equity." else "With net debt fixed, lower positive EBITDA increases leverage and reduces covenant headroom."), scenarios.mkString(" "),
         "The table also shows any additional analyst scenarios. Refinancing capacity, working-capital changes, taxes and management responses are not predicted by these mechanical tests.")
     }
     def financial(subsection: String): String = subsection match {
@@ -128,7 +128,7 @@ object RecordNarratives {
         val comparison = profile.agencyRatings.map { agency =>
           val gap = analysis.rating.notchesVersus(agency.rating)
           val position = if (gap == 0) "aligns with" else s"is ${gap.abs} notch${if (gap.abs == 1) "" else "es"} ${if (gap < 0) "stronger" else "more conservative"} than"
-          s"The final internal risk rating $position ${agency.house} ${agency.rating} (${agency.outlook}; ${agency.asOf}). The internal result follows the disclosed ratio anchors and weighted assessments above; the agency's methodology or rationale is not inferred from its symbol."
+          s"The final internal risk rating $position ${agency.house} ${agency.rating} (${agency.outlook}; ${agency.asOf}). The internal result follows the disclosed ratio anchors and weighted assessments above. The methodology comparison below explains the agency framework and the relevant recorded credit drivers; a dated issuer rating action is needed to attribute its actual rationale."
         }
         paragraphs((drivers :: comparison)* )
       case "Loan Structure and Pricing Rationale" => paragraphs(

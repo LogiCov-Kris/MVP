@@ -68,4 +68,42 @@ class DebtBalancesSpec extends AnyFlatSpec with Matchers {
     val wrongPeriod = filing.copy(facts = filing.facts.map(_.copy(end = date.minusDays(1))))
     enrich(wrongPeriod) should be(grid)
   }
+  it should "reconcile premium-bearing senior notes without adding undrawn revolver costs to debt" in {
+    def fact(concept: String, amount: Long, dimensions: Map[String, String] = Map.empty): InstanceFact =
+      InstanceFact(concept, None, date, dimensions, Some("USD"), amount.toString)
+    val notes = Map("LongtermDebtTypeAxis" -> "SeniorNotesMember")
+    val facts = List(
+      fact("LongTermDebt", 1950000000L), fact("LongTermDebtNoncurrent", 2028000000L),
+      fact("DebtInstrumentUnamortizedPremium", 83000000L),
+      fact("UnamortizedDebtIssuanceExpense", 5000000L, notes),
+      fact("UnamortizedDebtIssuanceExpense", 19000000L, Map("LongtermDebtTypeAxis" -> "LineOfCreditMember")),
+      fact("DebtInstrumentCarryingAmount", 500000000L, notes + ("DebtInstrumentAxis" -> "FirstNotesMember")),
+      fact("DebtInstrumentCarryingAmount", 500000000L, notes + ("DebtInstrumentAxis" -> "SecondNotesMember")),
+      fact("DebtInstrumentCarryingAmount", 950000000L, notes + ("DebtInstrumentAxis" -> "ThirdNotesMember")))
+    val input = GoldenGrid("Example", List(
+      GridValue(LineItem.CurrentDebt, period, 0, Source.Filing("Reported zero current debt")),
+      GridValue(LineItem.LongTermDebtCarrying, period, 2028, Source.Filing("Reported carrying debt"))))
+    val instance = filing.copy(facts = facts)
+    val result = enrich(instance, input)
+    result(LineItem.DebtPrincipal, period) should be(BigDecimal(1950))
+    enrich(instance, result) should be(result)
+    enrich(instance.copy(facts = facts.filterNot(_.concept == "DebtInstrumentUnamortizedPremium")), input) should be(input)
+    enrich(instance.copy(facts = facts :+ fact("ShortTermBorrowings", 1000000L)), input) should be(input)
+    val conflict = input.copy(values = input.values.map(v => if (v.item == LineItem.CurrentDebt) v.copy(value = 1) else v))
+    enrich(instance, conflict) should be(conflict)
+  }
+
+  it should "recover the retained annual filing principal from the premium and note issuance cost bridge" in {
+    val stream = getClass.getResourceAsStream("/edgar/debt-premium-reconciliation.htm")
+    val bytes = try stream.readAllBytes() finally stream.close()
+    val instance = XbrlInstance.parseInline("10-K", "0000895126-24-000013", bytes)
+    val annual = Period.yearEnd(2023)
+    val input = GoldenGrid("Expand Energy", List(
+      GridValue(LineItem.CurrentDebt, annual, 0, Source.Filing("Comparative balance sheet")),
+      GridValue(LineItem.LongTermDebtCarrying, annual, 2028, Source.Filing("Comparative balance sheet"))))
+    val result = DebtBalances.supplement(input, instance, Source.Filing.apply)
+    result(LineItem.DebtPrincipal, annual) should be(BigDecimal(1950))
+    result.get(LineItem.DebtPrincipal, annual).map(_.source.describe).getOrElse("") should include("premium 83")
+  }
+
 }

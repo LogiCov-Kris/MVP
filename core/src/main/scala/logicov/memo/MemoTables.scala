@@ -88,6 +88,8 @@ object MemoTables {
         }, Some((record.profile.agencyRatings.map(_.source.describe) ++ record.inputs.agencyUpdates.map(u => s"${u.house}: ${u.source}")).distinct.mkString("Sources: ", "; ", "."))),
       "stress" -> stress(analysis),
       "stress-repayment" -> repaymentStress(analysis),
+      "stress-equity" -> EquitySensitivity.build(analysis),
+      "agency-methodology" -> AgencyMethodology.build(analysis),
       "analyst-inputs" -> analystInputs(analysis),
       "rating-map" -> ratingMap(analysis),
       "sources" -> sources(analysis),
@@ -102,43 +104,56 @@ object MemoTables {
     val periods = record.periods
     val years = periods.fiscalYears
     val (ebitda, asOf) = profile.ratingEbitda(periods)
-    def yearly(f: Int => Option[String]): List[String] = years.map(y => f(y).getOrElse(NotApplicable))
+    def yearly(f: Int => Option[String]): List[String] = years.map(y => f(y).getOrElse(NotPulled))
     def leverage(y: Int) = for {
       e <- profile.ebitdaFor(y)
       g <- gross(grid, Period.yearEnd(y))
       c <- grid.get(LineItem.Cash, Period.yearEnd(y))
-    } yield Format.multiple((g - c.value) / e)
+    } yield if (e > 0) Format.multiple((g - c.value) / e) else NotMeaningful
     def coverage(y: Int) = for {
       e <- profile.ebitdaFor(y)
       i <- grid.get(LineItem.InterestExpense, Period.fiscalYear(y))
-    } yield Format.multiple(e / i.value)
+    } yield if (e > 0 && i.value > 0) Format.multiple(e / i.value) else NotMeaningful
     def fcfToDebt(y: Int) = for {
       f <- fcf(grid, Period.fiscalYear(y))
       g <- gross(grid, Period.yearEnd(y))
-    } yield Format.percent(f / g)
+    } yield if (g > 0) Format.percent(f / g) else NotMeaningful
     def dividendCover(y: Int) = for {
       o <- grid.get(LineItem.OperatingCashFlow, Period.fiscalYear(y))
       d <- grid.get(LineItem.DividendsPaid, Period.fiscalYear(y))
-    } yield Format.multiple(o.value / d.value)
+    } yield if (d.value > 0) Format.multiple(o.value / d.value) else NotMeaningful
     def capitalization(p: Period) = for {
       g <- gross(grid, p)
       e <- grid.get(LineItem.TotalEquity, p)
+      if g + e.value > 0
     } yield Format.percent(g / (g + e.value))
+    def historicalCovenant(y: Int): Option[String] = profile.covenant.kind match {
+      case CovenantKind.MaxNetLeverage => leverage(y)
+      case CovenantKind.MaxDebtToCapitalization => for {
+        debt <- carrying(grid, Period.yearEnd(y))
+        equity <- grid.get(LineItem.TotalEquity, Period.yearEnd(y))
+        if debt + equity.value > 0
+      } yield Format.percent(debt / (debt + equity.value))
+    }
     val ratios = analysis.ratios
-    MemoTable("KEY RATIOS (Financial Analysis Grid)", ("" :: years.map(y => s"FY$y")) :+ s"Rating basis (${asOf.label})", List(
+    val table = MemoTable("KEY RATIOS (Financial Analysis Grid)", ("" :: years.map(y => s"FY$y")) :+ s"Rating basis (${asOf.label})", List(
       ("Gross debt ($ millions)" :: years.map(y => cell(gross(grid, Period.yearEnd(y))))) :+ Format.millions(ratios.grossDebt),
       ("EBITDA used ($ millions)" :: yearly(y => profile.ebitdaFor(y).map(Format.millions))) :+ Format.millions(ebitda),
       ("Net debt / EBITDA" :: yearly(leverage)) :+ Format.multiple(ratios.netLeverage),
       ("EBITDA / interest expense" :: yearly(coverage)) :+ Format.multiple(ratios.interestCoverage),
       ("Grid FCF / gross debt" :: yearly(fcfToDebt)) :+ s"${Format.percent(ratios.fcfToDebt)} (3-year average FCF / year-end debt)",
-      ("OCF / dividends paid" :: yearly(dividendCover)) :+ NotApplicable,
+      ("OCF / dividends paid" :: yearly(dividendCover)) :+ dividendCover(periods.lastYear).getOrElse(NotMeaningful),
       ("Gross debt / (gross debt + total equity)" :: years.map(y => capitalization(Period.yearEnd(y)).getOrElse(NotApplicable))) :+
         capitalization(asOf).getOrElse(NotApplicable),
-      ("Facility covenant: " + MemoContext.covenantDescription(profile.covenant.kind, analysis.covenant.threshold) :: years.map(_ => NotApplicable)) :+
+      ("Facility covenant: " + MemoContext.covenantDescription(profile.covenant.kind, analysis.covenant.threshold) :: yearly(historicalCovenant)) :+
         s"${MemoContext.covenantValue(profile.covenant.kind, analysis.covenant.actual)} (${measuredAt(analysis)})",
       ("(Cash + availability) / debt due within 12 months" :: years.map(_ => NotApplicable)) :+
         s"${liquidity(ratios.liquidityCover)}${if (asOf == periods.latest) "" else s" at ${periods.latest.label}"}"
-    ), Some("Annual ratios use period-end balances and annual EBITDA. The rating basis is shown separately; EBITDA calculations and sources are in the audit companion."))
+    ), Some("Annual ratios use period-end balances and annual EBITDA. Historical covenant ratios apply the current calculation basis for comparison, not historical compliance conclusions. Rating-column OCF/dividend cover uses the latest fiscal year. Historical facility availability is not retained, so historical liquidity coverage is not calculated. n.p. means a required input was not extracted; n.m. means a nonpositive denominator prevents a meaningful multiple. The rating basis is shown separately; EBITDA calculations and sources are in the audit companion."))
+    table.copy(links = table.rows.zipWithIndex.flatMap { (row, r) =>
+      row.indices.drop(1).filter(c => !Set(NotApplicable, NotPulled, NotMeaningful).contains(row(c)))
+        .map(c => (r, c) -> s"${record.ticker.toLowerCase}-audit.html#sources")
+    }.toMap)
   }
 
   private def proForma(analysis: CreditAnalysis): MemoTable = {

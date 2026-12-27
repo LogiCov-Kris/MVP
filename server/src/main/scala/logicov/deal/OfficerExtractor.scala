@@ -2,6 +2,7 @@ package logicov.deal
 
 import fabric.io.JsonParser
 import logicov.ai.LogiCovSigil
+import logicov.edgar.OfficerSection
 import logicov.source.Source
 import rapid.Task
 
@@ -28,6 +29,9 @@ object OfficerExtractor {
       json.asVector.toList.map { o =>
         ExecutiveOfficer(o("name").asString, o("title").asString, o.get("age").filterNot(_.isNull).map(_.asInt),
           o("background").asString, source)
+      }.map { officer =>
+        if (officer.background.trim.nonEmpty) officer
+        else OfficerSection.biography(section, officer.name).fold(officer)(background => officer.copy(background = background))
       }.flatMap(retainVerified(section, _))
     }
 

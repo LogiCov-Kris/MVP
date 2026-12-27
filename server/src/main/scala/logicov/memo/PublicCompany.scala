@@ -94,7 +94,10 @@ object PublicCompany {
       require(accession.matches("[0-9]{18}") && filename.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]*"), "Invalid public proxy location")
       val url = s"https://www.sec.gov/Archives/edgar/data/$cik/$accession/$filename"
       val html = read(url)
-      url -> OfficerSection.find(html).orElse(OfficerSection.research(html)).map(dated(proxyIndex, _))
+      url -> ((OfficerSection.find(html).toList ++ OfficerSection.research(html).toList).distinct match {
+        case Nil => None
+        case parts => Some(dated(proxyIndex, parts.mkString("\n\n")))
+      })
     }.filter(_._2.nonEmpty)
     val officers = currentOfficers.flatMap(_._2).orElse(annualOfficers.map(dated(annual, _)))
       .orElse(proxy.flatMap(_._2)).orElse(certifications(text).map(dated(annual, _)))

@@ -20,7 +20,7 @@ object OfficerSection {
 
   def research(document: String): Option[String] = {
     val text = plain(document)
-    val roles = "(?i)chief executive officer|chief financial officer|chief operating officer|executive vice president|non-executive chairman".r
+    val roles = "(?i)chief executive officer|chief financial officer|chief operating officer|executive vice president|(?:non-executive )?chairman|chair of the board|Career Highlights".r
     val spans = roles.findAllMatchIn(text).map(m => math.max(0, m.start - 300) -> math.min(text.length, m.end + 1500)).toList
     val merged = spans.foldLeft(List.empty[(Int, Int)]) { (all, next) => all match {
       case (start, end) :: rest if next._1 <= end => (start, math.max(end, next._2)) :: rest
@@ -33,6 +33,13 @@ object OfficerSection {
   /** Director-officers often have biographies in the proxy's director section instead of its officer table. */
   def biography(document: String, name: String): Option[String] = {
     val text = plain(document)
+    val card = ("(?i)" + Pattern.quote(name) + "\\s+(?:Chairman|Chair|Independent|Director)[^•]{0,500}?Education:").r
+      .findFirstMatchIn(text).flatMap { found =>
+        val start = found.end - "Education:".length
+        val end = text.indexOf("Director Skills and Qualifications", start)
+        Option.when(end > start && end - start < 3000)(text.substring(start, end).trim)
+      }
+    if (card.nonEmpty) return card
     val heading = (Pattern.quote(name) + """\s+Director since \d{4}\s+""").r
     heading.findFirstMatchIn(text).flatMap { found =>
       val remainder = text.substring(found.end)

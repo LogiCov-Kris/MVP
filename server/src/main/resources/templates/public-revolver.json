@@ -204,6 +204,10 @@
           "dataset": "agency-map"
         },
         {
+          "type": "MemoBlock.Table",
+          "dataset": "agency-methodology"
+        },
+        {
           "type": "MemoBlock.Paragraph",
           "text": "Why not the adjacent notch. {{rating.adjacent}}"
         }
@@ -242,6 +246,10 @@
         {
           "type": "MemoBlock.Table",
           "dataset": "stress-repayment"
+        },
+        {
+          "type": "MemoBlock.Table",
+          "dataset": "stress-equity"
         }
       ]
     },
