@@ -62,10 +62,14 @@ object DebtMaturities {
           s"Carrying debt ${(carrying.value + current.value)} plus disclosed instrument discounts ${discounts.map(_.amount).sum / Million} plus issuance costs ${costs.map(_.amount).sum / Million} less signed hedge adjustment ${hedge.amount / Million}; rounded bridge difference ${difference / Million} is within disclosed precision.")
       }
       val existing = grid.get(LineItem.DebtPrincipal, period)
-      val replaceable = existing.forall(_.source match {
-        case Source.Xbrl("DebtInstrumentCarryingAmount", _, _) => true
-        case _ => false
-      })
+      val replaceable = existing.forall { value =>
+        val extracted = value.source match {
+          case Source.Xbrl("DebtInstrumentCarryingAmount", _, _) => true
+          case Source.Upload(_, _, "Statement detail", excerpt) => excerpt.startsWith("DebtInstrumentCarryingAmount;")
+          case _ => false
+        }
+        extracted && consolidated("DebtInstrumentCarryingAmount").exists(_.amount == value.value * Million)
+      }
       val scheduled = Option.when(schedule.size == Buckets.size && schedule.forall(_.amount >= 0) && principal > 0 &&
         (explicitTotal || reconciliation.flatten.nonEmpty)) {
         val basis = if (explicitTotal) "The complete maturity schedule equals the separately disclosed aggregate debt amount."

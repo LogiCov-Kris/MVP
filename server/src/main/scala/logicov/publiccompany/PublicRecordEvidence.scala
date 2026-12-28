@@ -1,9 +1,11 @@
 package logicov.publiccompany
 
 import fabric.io.JsonParser
+import fabric.rw.*
 import logicov.analysis.{AgencyRating, SpreadPeriods}
 import logicov.deal.{ContextDocument, DealRecord, ExecutiveOfficer}
 import logicov.edgar.{DebtBalances, OfficerSection, RatingsDisclosure, XbrlInstance}
+import logicov.grid.GridCorrection
 import logicov.source.Source
 import logicov.workspace.{ProfileField, WorkspaceDeal, WorkspaceDocument, WorkspaceStore}
 
@@ -13,6 +15,11 @@ import java.time.format.DateTimeFormatter
 
 object PublicRecordEvidence {
   def enrich(store: WorkspaceStore, tenant: String, deal: WorkspaceDeal, record: DealRecord): DealRecord = {
+    val reviewed = record.revisions.map(r => r.original.item -> r.original.period).toSet ++
+      deal.events.filter(_.action == "Grid corrected").map { event =>
+        val correction = JsonParser(event.detail).as[GridCorrection]
+        correction.item -> correction.period
+      }
     val manifest = deal.documents.find(_.name == "sec-source-manifest.json").toList.flatMap { document =>
       val (_, bytes) = store.file(tenant, deal.id, document.id)
       JsonParser(new String(bytes, StandardCharsets.UTF_8))("filings").asVector.toList
@@ -25,7 +32,7 @@ object PublicRecordEvidence {
     }
     val enriched = documents.foldLeft(record) { case (current, (document, filing, bytes)) =>
       val html = new String(bytes, StandardCharsets.UTF_8)
-      val grid = PublicFinancials.supplement(current.grid, document.name, filing("form").asString, filing("accession").asString, bytes)
+      val grid = PublicFinancials.supplement(current.grid, document.name, filing("form").asString, filing("accession").asString, bytes, reviewed)
       val foundRatings = ratings(document, html)
       val foundOfficers = officers(document, html)
       val schedule = if (!html.contains("http://www.xbrl.org/2013/inlineXBRL")) Nil else {

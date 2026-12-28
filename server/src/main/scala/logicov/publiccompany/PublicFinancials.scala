@@ -2,7 +2,7 @@ package logicov.publiccompany
 
 import fabric.Json
 import logicov.edgar.{CompanyFacts, DebtBalances, DebtMaturities, StatementExtensions, XbrlInstance}
-import logicov.grid.{GoldenGrid, GridBuilder, Period}
+import logicov.grid.{GoldenGrid, GridBuilder, LineItem, Period}
 import logicov.source.Source
 
 import java.nio.charset.StandardCharsets
@@ -16,7 +16,8 @@ object PublicFinancials {
     else Right(grid(raw, annualEnd))
   }
 
-  def supplement(grid: GoldenGrid, name: String, form: String, accession: String, bytes: Array[Byte]): GoldenGrid = {
+  def supplement(grid: GoldenGrid, name: String, form: String, accession: String, bytes: Array[Byte],
+                 protectedCells: Set[(LineItem, Period)] = Set.empty): GoldenGrid = {
     val html = new String(bytes, StandardCharsets.UTF_8)
     if (!html.contains("http://www.xbrl.org/2013/inlineXBRL")) grid
     else {
@@ -28,8 +29,11 @@ object PublicFinancials {
         detail => Source.Upload(name, hash, "Statement extension disclosure", detail))
       val scheduled = DebtMaturities.supplement(extended, instance,
         detail => Source.Upload(name, hash, "Principal maturity schedule", detail))
-      DebtBalances.supplement(scheduled, instance,
+      val result = DebtBalances.supplement(scheduled, instance,
         detail => Source.Upload(name, hash, "Debt note and current financing reconciliation", detail))
+      result.copy(values = result.values.map { value =>
+        if (protectedCells.contains(value.item -> value.period)) grid.get(value.item, value.period).getOrElse(value) else value
+      })
     }
   }
 

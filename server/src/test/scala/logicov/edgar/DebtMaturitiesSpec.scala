@@ -35,6 +35,8 @@ class DebtMaturitiesSpec extends AnyFlatSpec with Matchers {
     result(LineItem.DividendsPaid, Period.fiscalYear(2025)) should be(BigDecimal("818.3"))
     val reviewed = input.copy(values = input.values.map(v => if (v.item == LineItem.DebtPrincipal) v.copy(source = Source.Filing("Analyst-confirmed amount")) else v))
     PublicFinancials.supplement(reviewed, "annual.htm", "10-K", "annual", bytes("trgp"))(LineItem.DebtPrincipal, period) should be(BigDecimal("16522.6"))
+    PublicFinancials.supplement(input, "annual.htm", "10-K", "annual", bytes("trgp"),
+      Set(LineItem.DebtPrincipal -> period))(LineItem.DebtPrincipal, period) should be(BigDecimal("16522.6"))
   }
 
   it should "reject incomplete maturity schedules and unreconciled instrument costs" in {
