@@ -26,6 +26,24 @@ object DebtMaturities {
       val schedule = Buckets.flatMap(consolidated)
       val principal = schedule.map(_.amount).sum
       val explicitTotal = consolidated("DebtInstrumentCarryingAmountNet").exists(_.amount == principal)
+      val aggregateBridge = for {
+        total <- consolidated("LongTermDebt")
+        carrying <- grid.get(LineItem.LongTermDebtCarrying, period)
+        current <- grid.get(LineItem.CurrentDebt, period)
+        leases <- grid.get(LineItem.FinanceLeases, period)
+        costs <- consolidated("UnamortizedDebtIssuanceExpense")
+        discounts = facts.filter(_.concept == "DebtInstrumentUnamortizedDiscount").groupBy(_.dimensions)
+        currentCosts = facts.filter(_.concept == "UnamortizedDebtIssuanceExpenseCurrent").groupBy(_.dimensions)
+        if discounts.nonEmpty && currentCosts.nonEmpty &&
+          discounts.values.forall(rows => rows.map(_.amount).distinct.size == 1 && rows.head.amount >= 0) &&
+          currentCosts.values.forall(rows => rows.map(_.amount).distinct.size == 1) &&
+          !facts.exists(f => Set("DebtInstrumentUnamortizedPremium", "HedgedLiabilityFairValueHedgeCumulativeIncreaseDecrease").contains(f.concept) && f.amount != 0)
+        discount = discounts.values.map(_.head.amount).sum
+        currentCost = currentCosts.values.map(_.head.amount.abs).sum
+        amount = total.amount - leases.value * Million + discount + costs.amount + currentCost
+        if total.amount == (carrying.value + current.value) * Million && amount > 0 && costs.amount >= 0 &&
+          consolidated("DebtInstrumentCarryingAmountNet").forall(_.amount == amount)
+      } yield amount -> s"Aggregate debt reconciles exactly: carrying debt ${carrying.value + current.value} less finance leases ${leases.value} plus discounts ${discount / Million}, noncurrent issuance costs ${costs.amount / Million} and current issuance costs ${currentCost / Million}."
       val reconciliation = for {
         carrying <- grid.get(LineItem.LongTermDebtCarrying, period)
         current <- grid.get(LineItem.CurrentDebt, period)
@@ -48,12 +66,15 @@ object DebtMaturities {
         case Source.Xbrl("DebtInstrumentCarryingAmount", _, _) => true
         case _ => false
       })
-      Option.when(replaceable && schedule.size == Buckets.size && schedule.forall(_.amount >= 0) && principal > 0 &&
+      val scheduled = Option.when(schedule.size == Buckets.size && schedule.forall(_.amount >= 0) && principal > 0 &&
         (explicitTotal || reconciliation.flatten.nonEmpty)) {
         val basis = if (explicitTotal) "The complete maturity schedule equals the separately disclosed aggregate debt amount."
           else reconciliation.flatten.getOrElse(throw new IllegalStateException("Debt reconciliation missing"))
-        GridValue(LineItem.DebtPrincipal, period, principal / Million, source(
-          s"USD millions at ${period.end}: complete principal maturity schedule ${schedule.map(_.amount / Million).mkString(" + ")} = ${principal / Million}. $basis Finance leases remain separate from scheduled debt principal."))
+        principal -> s"Complete principal maturity schedule ${schedule.map(_.amount / Million).mkString(" + ")} = ${principal / Million}. $basis"
+      }
+      scheduled.orElse(aggregateBridge).filter(_ => replaceable).map { (amount, basis) =>
+        GridValue(LineItem.DebtPrincipal, period, amount / Million, source(
+          s"USD millions at ${period.end}: $basis Finance leases remain separate from debt principal."))
       }
     }
     grid.copy(values = grid.values.filterNot(v => replacements.exists(r => r.item == v.item && r.period == v.period)) ++ replacements)

@@ -6,6 +6,8 @@ import logicov.source.Source
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
+import java.time.LocalDate
+
 class DebtMaturitiesSpec extends AnyFlatSpec with Matchers {
   private val period = Period.yearEnd(2025)
   private val base = GoldenGrid("Retained filing", List(
@@ -44,5 +46,17 @@ class DebtMaturitiesSpec extends AnyFlatSpec with Matchers {
     DebtMaturities.supplement(grid, incomplete, Source.Filing.apply) should be(grid)
     val altered = filing.copy(facts = filing.facts.map(f => if (f.concept == "DeferredFinanceCostsNet") f.copy(text = "1000000000") else f))
     DebtMaturities.supplement(grid, altered, Source.Filing.apply) should be(grid)
+  }
+
+  it should "reconcile interim principal without requiring an annual maturity schedule" in {
+    val stream = getClass.getResourceAsStream("/edgar/trgp-interim-debt.htm")
+    val bytes = try stream.readAllBytes() finally stream.close()
+    val interim = Period.balance("2026-09-30", LocalDate.of(2026, 9, 30))
+    val input = GoldenGrid("Retained interim", List(
+      GridValue(LineItem.Cash, interim, 100, Source.Filing("Period selection"))))
+    val result = PublicFinancials.supplement(input, "interim.htm", "10-Q", "interim", bytes)
+    result(LineItem.DebtPrincipal, interim) should be(BigDecimal("19210.9"))
+    result(LineItem.CurrentDebt, interim) should be(BigDecimal("562.5"))
+    result.get(LineItem.DebtPrincipal, interim).map(_.source.describe).getOrElse("") should include("reconciles exactly")
   }
 }
