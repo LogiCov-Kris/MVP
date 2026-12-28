@@ -1,7 +1,7 @@
 package logicov.publiccompany
 
 import fabric.Json
-import logicov.edgar.{CompanyFacts, DebtBalances, XbrlInstance}
+import logicov.edgar.{CompanyFacts, DebtBalances, DebtMaturities, StatementExtensions, XbrlInstance}
 import logicov.grid.{GoldenGrid, GridBuilder, Period}
 import logicov.source.Source
 
@@ -24,7 +24,11 @@ object PublicFinancials {
       val instance = XbrlInstance.parseInline(form, accession, bytes)
       val detailed = GridBuilder.supplement(grid, XbrlInstance.parseInline(form, accession, bytes, standardOnly = true),
         detail => Source.Upload(name, hash, "Statement detail", detail))
-      DebtBalances.supplement(detailed, instance,
+      val extended = StatementExtensions.supplement(detailed, instance,
+        detail => Source.Upload(name, hash, "Statement extension disclosure", detail))
+      val scheduled = DebtMaturities.supplement(extended, instance,
+        detail => Source.Upload(name, hash, "Principal maturity schedule", detail))
+      DebtBalances.supplement(scheduled, instance,
         detail => Source.Upload(name, hash, "Debt note and current financing reconciliation", detail))
     }
   }

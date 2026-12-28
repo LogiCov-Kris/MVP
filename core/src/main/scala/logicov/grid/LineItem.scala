@@ -60,6 +60,8 @@ enum LineItem(val flow: Boolean, val tags: List[XbrlTag]) {
   ))
   case CurrentDebt extends LineItem(false, List(
     XbrlTag("DebtCurrent"),
+    XbrlTag("LongTermDebtCurrent", plus = List("ShortTermBorrowings")),
+    XbrlTag("LongTermDebtAndCapitalLeaseObligationsCurrent", plus = List("ShortTermBorrowings")),
     XbrlTag("LongTermDebtCurrent"),
     XbrlTag("LongTermDebtAndCapitalLeaseObligationsCurrent")
   ))

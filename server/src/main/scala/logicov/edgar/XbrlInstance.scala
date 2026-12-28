@@ -64,7 +64,7 @@ object XbrlInstance {
         val value = amount * BigDecimal(10).pow(scale.abs) * (if (e.getAttribute("sign") == "-") -1 else 1)
         val scaled = if (scale < 0) amount / BigDecimal(10).pow(-scale) * (if (e.getAttribute("sign") == "-") -1 else 1) else value
         InstanceFact(localName(e.getAttribute("name")), start, end, dimensions,
-          units.get(e.getAttribute("unitRef")), scaled.toString)
+          units.get(e.getAttribute("unitRef")), scaled.toString, e.getAttribute("decimals").toIntOption.filter(d => d >= -12 && d <= 12))
       }
     }.distinct
     XbrlInstance(form, accession, facts, Map.empty)

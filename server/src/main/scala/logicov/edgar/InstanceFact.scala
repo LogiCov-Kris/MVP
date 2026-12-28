@@ -7,7 +7,8 @@ case class InstanceFact(concept: String,
                         end: LocalDate,
                         dimensions: Map[String, String],
                         unit: Option[String],
-                        text: String) {
+                        text: String,
+                        decimals: Option[Int] = None) {
   def amount: BigDecimal = BigDecimal(text)
 
   def isUsd: Boolean = unit.contains("USD")
