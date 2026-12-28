@@ -347,17 +347,19 @@ object MemoTables {
 
   private def analystInputs(analysis: CreditAnalysis): MemoTable = {
     val inputs = analysis.record.inputs
+    val profile = analysis.record.profile
     def yesNo(value: Boolean) = if (value) "Yes" else "No"
     MemoTable("ANALYST JUDGMENTS", List("Judgment", "Value"), List(
       List("Shareholder support assessment", s"${inputs.supportBasis}. Score ${inputs.support.score}."),
-      List("Commodity-price-linked segments", if (inputs.priceLinkedSegments.isEmpty) "None" else inputs.priceLinkedSegments.mkString(", ")),
-      List("Commodity modifier", inputs.commodityModifier.fold("Not applied")(c => s"Applied: over 85% of revenue priced off $c")),
-      List("Customer over 10% of revenue", yesNo(inputs.customerOverTenPercent)),
-      List("Concentration measure", inputs.concentration.fold("Largest segment share (segment note)")(c => s"${c.label} (discovery call)")),
-      List("Rating override", inputs.ratingOverride.fold("None")(o =>
+      List("Commodity-price-linked share", Format.percent(profile.priceLinkedShare.value) +
+        (if (inputs.priceLinkedSegments.isEmpty) "" else s"; segments: ${inputs.priceLinkedSegments.mkString(", ")}")),
+      List("Commodity modifier", profile.commodityModifier.fold("Not applied")(c => s"Applied: over 85% of revenue priced off $c")),
+      List("Customer over 10% of revenue", yesNo(profile.customerOverTenPercent)),
+      List("Concentration measure", s"${profile.concentrationBasis}: ${Format.percent(profile.largestShare.value)}"),
+      List("Rating override", profile.ratingOverride.fold("None")(o =>
         s"One notch ${if (o.notches < 0) "weaker" else "stronger"} (${o.component}); ${o.approvedBy}, ${Format.date(o.date)}")),
       List("Stress scenarios", analysis.record.profile.sensitivities.map(_.name).mkString("; ")),
-      List("Pro forma event", inputs.proForma.fold("None")(_.event)),
+      List("Pro forma event", profile.proForma.fold("None")(_.event)),
       List("Peer set and peer ratings", analysis.record.peers.map(p => s"${p.ticker} (${p.ratings.replace("n.p.", Unavailable)})").mkString("; "))
     ), Some("Judgments are distinct from filed facts. Supporting calculations and source records are in the linked audit companion."))
   }

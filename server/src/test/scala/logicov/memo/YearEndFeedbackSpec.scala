@@ -63,4 +63,14 @@ class YearEndFeedbackSpec extends AnyFlatSpec with Matchers {
     table.note.getOrElse("") should include("not issuer-specific agency rationales")
     table.note.getOrElse("") should include("Recorded net leverage")
   }
+
+  "Analyst appendix" should "show the saved profile basis when no source-pack segment selection exists" in {
+    val original = SampleDeals.occidental
+    val record = original.copy(inputs = original.inputs.copy(priceLinkedSegments = Nil, concentration = None),
+      profile = original.profile.copy(concentrationBasis = "United States share of operating revenues"))
+    val rows = MemoTables.build(CreditAnalysis.run(record))("analyst-inputs").rows.map(row => row.head -> row(1)).toMap
+    rows("Commodity-price-linked share") should be("100.0%")
+    rows("Concentration measure") should startWith("United States share of operating revenues:")
+    rows("Concentration measure") should not include "Largest segment share"
+  }
 }
