@@ -11,6 +11,15 @@ import java.nio.file.Files
 import java.time.LocalDate
 
 class PublicFinancialsSpec extends AnyFlatSpec with Matchers {
+  "Comparator financials" should "identify incompatible accounting bases without suppressing malformed supported data" in {
+    val date = LocalDate.of(2025, 12, 31)
+    val foreign = JsonParser("""{"cik":1,"facts":{"ifrs-full":{}}}""")
+    PublicFinancials.peerGrid(foreign, date).swap.toOption.getOrElse("") should include("No supported US GAAP")
+    intercept[IllegalArgumentException] {
+      PublicFinancials.peerGrid(JsonParser("""{"cik":1,"entityName":"Example","facts":{"us-gaap":{}}}"""), date)
+    }
+  }
+
   "Public financial intake" should "retain reported amounts and never substitute a quarterly period for an annual period" in {
     val raw = JsonParser("""{"cik":123,"entityName":"Example","facts":{"us-gaap":{"Revenues":{"units":{"USD":[
       {"start":"2025-01-01","end":"2025-12-31","val":120000000,"form":"10-K","accn":"annual","filed":"2026-02-01"},

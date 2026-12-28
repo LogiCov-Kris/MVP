@@ -11,6 +11,11 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 object PublicFinancials {
+  def peerGrid(raw: Json, annualEnd: LocalDate): Either[String, GoldenGrid] = {
+    if (raw("facts").get("us-gaap").isEmpty) Left("No supported US GAAP financials; comparator excluded rather than applying an incompatible accounting basis.")
+    else Right(grid(raw, annualEnd))
+  }
+
   def supplement(grid: GoldenGrid, name: String, form: String, accession: String, bytes: Array[Byte]): GoldenGrid = {
     val html = new String(bytes, StandardCharsets.UTF_8)
     if (!html.contains("http://www.xbrl.org/2013/inlineXBRL")) grid

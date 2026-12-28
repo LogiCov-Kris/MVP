@@ -46,6 +46,7 @@ object PublicResearch {
       directory.find(_("ticker").asString == ticker).getOrElse(throw new IllegalArgumentException(s"SEC peer ticker not found: $ticker"))
     } else automatic
     val issuerSic = submissions.get("sic").map(_.asString).getOrElse("")
+    val exclusions = mutable.ListBuffer.empty[String]
     val peers = candidates.iterator.flatMap { entry =>
       val cik = entry("cik_str").asLong
       val ticker = entry("ticker").asString
@@ -55,18 +56,24 @@ object PublicResearch {
       if (selectedPeers.isEmpty && !sameIndustry) None else {
         val raw = JsonParser(read(f"https://data.sec.gov/api/xbrl/companyfacts/CIK$cik%010d.json"))
         require(raw("cik").asLong == cik, "Peer identity mismatch")
-        val grid = PublicFinancials.grid(raw, LocalDate.of(record.periods.lastYear, 12, 31))
-        val filings = peerSubmissions("filings")("recent")
-        val annual = filings("form").asVector.indexWhere(_.asString == "10-K")
-        val ratings = if (annual < 0) Nil else {
-          val acc = filings("accessionNumber").asVector(annual).asString
-          val primary = filings("primaryDocument").asVector(annual).asString
-          require(acc.matches("[0-9]{10}-[0-9]{2}-[0-9]{6}") && primary.matches("[A-Za-z0-9_.-]+"), "Invalid peer filing path")
-          val url = s"https://www.sec.gov/Archives/edgar/data/$cik/${acc.replace("-", "")}/$primary"
-          val html = read(url)
-          PublicRecordEvidence.ratings(WorkspaceDocument("", filename(url), "text/html", hash(html.getBytes(StandardCharsets.UTF_8)), html.getBytes(StandardCharsets.UTF_8).length, ""), html)
+        PublicFinancials.peerGrid(raw, LocalDate.of(record.periods.lastYear, 12, 31)) match {
+          case Left(reason) =>
+            require(selectedPeers.isEmpty, s"Selected comparator $ticker: $reason Choose a supported comparator or provide reviewed financials.")
+            exclusions += s"$ticker: $reason"
+            None
+          case Right(grid) =>
+            val filings = peerSubmissions("filings")("recent")
+            val annual = filings("form").asVector.indexWhere(_.asString == "10-K")
+            val ratings = if (annual < 0) Nil else {
+              val acc = filings("accessionNumber").asVector(annual).asString
+              val primary = filings("primaryDocument").asVector(annual).asString
+              require(acc.matches("[0-9]{10}-[0-9]{2}-[0-9]{6}") && primary.matches("[A-Za-z0-9_.-]+"), "Invalid peer filing path")
+              val url = s"https://www.sec.gov/Archives/edgar/data/$cik/${acc.replace("-", "")}/$primary"
+              val html = read(url)
+              PublicRecordEvidence.ratings(WorkspaceDocument("", filename(url), "text/html", hash(html.getBytes(StandardCharsets.UTF_8)), html.getBytes(StandardCharsets.UTF_8).length, ""), html)
+            }
+            Some(Peer(ticker, cik, grid, "Not extracted", disclosedRatings = ratings))
         }
-        Some(Peer(ticker, cik, grid, "Not extracted", disclosedRatings = ratings))
       }
     }.take(if (selectedPeers.isEmpty) 3 else 5).toList
     val manifest = retained.keys.toList.map(url => Map("url" -> url, "name" -> filename(url), "sha256" -> hash(retained(url))))
@@ -76,7 +83,8 @@ object PublicResearch {
     val updatedOfficers = if (officers.nonEmpty) officers else record.officers
     val context = record.contextDocuments.filterNot(d => d.name.startsWith("Public research:")) ++
       company.excerpts.toList.map((title, text) => ContextDocument("Public research: " + title, text)) ++
-      announcements.zipWithIndex.map((text, i) => ContextDocument(s"Public research: leadership announcement $i", text))
+      announcements.zipWithIndex.map((text, i) => ContextDocument(s"Public research: leadership announcement $i", text)) ++
+      Option.when(exclusions.nonEmpty)(ContextDocument("Public research: comparator exclusions", exclusions.mkString("\n"))).toList
     PublicResearch(record.copy(officers = updatedOfficers, peers = if (peers.nonEmpty) peers else record.peers,
       contextDocuments = context, callFacts = record.callFacts.updated("Peer selection basis", if (selectedPeers.nonEmpty)
         "Analyst-selected public comparators: " + selectedPeers.mkString(", ") else "Filing-named companies with the same SEC industry classification; analyst comparability review required")), sources)
