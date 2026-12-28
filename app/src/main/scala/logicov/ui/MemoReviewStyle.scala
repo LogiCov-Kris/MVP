@@ -28,6 +28,6 @@ object MemoReviewStyle {
     .lc-memo label{display:block;font-size:12px;font-weight:600}.lc-memo .prose-editor{min-height:160px;white-space:pre-wrap;background:var(--memo-surface);border:1px solid var(--memo-border);border-radius:8px;padding:14px;line-height:1.8;margin-bottom:12px}
     .lc-memo .shared-value{background:var(--memo-soft);color:var(--memo-link);border-radius:4px;padding:1px 4px}.lc-memo details{margin-top:18px;padding:14px;background:var(--memo-soft);border-radius:8px}.lc-memo summary{cursor:pointer;color:var(--memo-link);font-weight:600}
     .lc-memo .submit-bar{border-top:1px solid var(--memo-border);padding:12px 24px;background:var(--memo-soft);display:flex;align-items:center;gap:16px}.lc-memo .submit-bar label{flex:1}.lc-memo .badge{background:var(--memo-soft);color:var(--memo-link);padding:4px 12px;border-radius:20px}
-    @media(max-width:700px){.lc-memo .memo-layout{grid-template-columns:1fr}.lc-memo nav{max-height:150px;border-bottom:1px solid var(--memo-border)}.lc-memo article{padding:12px 16px}.lc-memo .submit-bar{display:block;max-height:220px;overflow:auto}}
+    @media(max-width:700px){.lc-memo .memo-layout{grid-template-columns:1fr}.lc-memo nav{max-height:150px;border-bottom:1px solid var(--memo-border)}.lc-memo article{padding:12px 16px}.lc-memo .cover{grid-template-columns:1fr}.lc-memo .cell{overflow-wrap:anywhere}.lc-memo .submit-bar{display:block;max-height:220px;overflow:auto}}
   """
 }
